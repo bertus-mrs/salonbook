@@ -352,6 +352,7 @@ nav button.money{margin-left:auto}
       <h4 class="bh">Basket</h4><div id="iBasket" class="basket"></div>
       <label for="iClient">Client (optional)</label><input id="iClient" list="clientList" autocomplete="off">
       <label>Paid by</label><div class="chips" id="iPay"></div>
+      <label>Collect or deliver</label><div class="chips" id="iDel"></div>
       <div class="price"><span class="note" id="iDesc">Tap products above to add them</span><span class="fig-n" id="iTot" style="color:var(--ic)">R0</span></div>
       <div class="two bbtn"><button class="btn ibtn" id="iDone">Done</button><button type="button" class="btn ibtn" id="iDoneInv">Done + Invoice</button></div>
     </form>
@@ -571,7 +572,9 @@ const iconBy = c => (S.icon || []).find(p => p.code === c);
 const lineOf = r => r.line === 'Icon' ? 'Icon' : 'Salon';
 const accOf = e => e.account === 'Icon' ? 'Icon' : 'Salon';
 const itemOf = (r, c) => r.kind === 'svc' ? svcBy(c) : lineOf(r) === 'Icon' ? iconBy(c) : prodBy(c);
-const nameOf = (r, c) => (itemOf(r, c) || {}).name || c;
+const nameOf = (r, c) => (itemOf(r, c) || {}).name || (c === 'DELIVERY' ? 'Delivery fee' : c);
+const ICON_BUY = 0.75; /* she buys Icon stock at trade less 25% */
+const costOf = r => r.codes[0] === 'DELIVERY' ? 0 : ((itemOf(r, r.codes[0]) || {}).cost || 0) * (lineOf(r) === 'Icon' ? ICON_BUY : 1);
 const codeCls = r => r.kind === 'svc' ? '' : lineOf(r) === 'Icon' ? ' i' : ' p';
 const act = x => !!x && x.active !== false;
 /* bookings paid later: a line with no PaidBy is booked; payments against it live in S.payments */
@@ -599,7 +602,7 @@ function totals(rows, ev) {
   }
   for (const r of rows) {
     if (r.date > TODAY()) continue;
-    if (r.kind === 'prod') t.L[lineOf(r)].cost += ((itemOf(r, r.codes[0]) || {}).cost || 0) * (r.qty || 1);
+    if (r.kind === 'prod') t.L[lineOf(r)].cost += costOf(r) * (r.qty || 1) * (r.amount > 0 ? Math.min(1, paidOf(r) / r.amount) : 1); /* cost only on what has been paid, to match takings */
     if (r.kind === 'svc') t.clients.add(r.time + r.client);
   }
   return t;
@@ -739,7 +742,8 @@ function renderShop() {
   $('sBank').textContent = `Salon money: goes to ${BANK('Salon')}.`;
   $('iBank').textContent = `Icon money: kept apart, goes to ${BANK('Icon')}.`;
   chips('iBrands', ['All', ...new Set((S.icon || []).filter(act).map(p => p.brand))], 'iBrand'); chips('iPay', [...S.pays, NP], 'iPay');
-  $('iMode').hidden = !hasWholesale(); if (hasWholesale()) chips('iMode', ['Retail', 'Wholesale'], 'iMode');
+  $('iMode').hidden = !hasWholesale(); if (hasWholesale()) chips('iMode', ['Retail', 'Wholesale'], 'iMode', v => v === 'Wholesale' ? 'Wholesale (trade price)' : 'Retail');
+  chips('iDel', ['Collect', 'Deliver'], 'iDel', v => v === 'Deliver' ? 'Deliver (R75 under R1 500)' : 'Collect');
   iconList(); renderBasket();
   chips('sProd', S.products.filter(act).map(p => p.code), 'sProd', c => `<b>${esc(c)}</b> ${esc(prodBy(c).name)}`); chips('sPay', [...S.pays, NP], 'sPay');
   const p = prodBy(form.sProd), q = Math.max(1, +$('sQty').value || 1);
@@ -808,7 +812,7 @@ function splitTable(t, ex) {
     row('Takings', k => t.L[k].all, 'tot') +
     row('Expenses paid', k => -exp(k)) +
     row('Left after expenses', k => t.L[k].all - exp(k), 'tot') + '</tbody>' +
-    (t.L.Icon.all ? `<tfoot><tr><td colspan="3" class="note">Icon markup on what was sold: ${R(t.L.Icon.all - t.L.Icon.cost)} (selling price ${R(t.L.Icon.all)} minus Icon trade price ${R(t.L.Icon.cost)}).</td></tr></tfoot>` : '');
+    (t.L.Icon.all ? `<tfoot><tr><td colspan="3" class="note">Icon markup on what was sold: ${R(t.L.Icon.all - t.L.Icon.cost)} (selling price ${R(t.L.Icon.all)} minus her cost ${R(t.L.Icon.cost)}, which is Icon trade less 25%).</td></tr></tfoot>` : '');
 }
 function renderMoney() {
   $('mCover').hidden = showMoney; $('mBody').hidden = !showMoney;
@@ -978,12 +982,21 @@ $('iSearch').oninput = e => { iconQ = e.target.value; iconList(); };
 /* ---------- Icon basket: tap products in, pay once, Done or Done + Invoice ---------- */
 let basket = [];
 const icMode = () => form.iMode === 'Wholesale' ? 'Wholesale' : 'Retail';
-const hasWholesale = () => (S.icon || []).some(p => +p.wholesale > 0);
-const unitOf = p => !p ? 0 : icMode() === 'Wholesale' && +p.wholesale > 0 ? +p.wholesale : p.price;
+/* her pricing rules: wholesale (other salons) pays Icon trade; Living Proof sells at trade to everybody */
+const hasWholesale = () => (S.icon || []).some(p => +p.wholesale > 0 || +p.cost > 0);
+const retailOf = p => /living proof/i.test(p.brand || '') && +p.cost > 0 ? +p.cost : p.price;
+const wholesaleOf = p => +p.wholesale > 0 ? +p.wholesale : +p.cost > 0 ? +p.cost : p.price;
+const unitOf = p => !p ? 0 : icMode() === 'Wholesale' ? wholesaleOf(p) : retailOf(p);
+/* delivery: R75 on delivered orders under R1 500, free from R1 500 */
+const DEL_FEE = 75, DEL_FREE = 1500;
+const delivered = () => form.iDel === 'Deliver';
+const basketSub = () => basket.reduce((a, b) => a + b.unit * b.qty, 0);
+const delFee = () => delivered() && basket.length && basketSub() < DEL_FREE ? DEL_FEE : 0;
 function basketTotals() {
-  const tot = basket.reduce((a, b) => a + b.unit * b.qty, 0), n = basket.reduce((a, b) => a + b.qty, 0);
-  $('iTot').textContent = R(tot);
-  $('iDesc').textContent = n ? `${n} item${n > 1 ? 's' : ''} in the basket${icMode() === 'Wholesale' ? ' · wholesale' : ''}` : 'Tap products above to add them';
+  const sub = basketSub(), fee = delFee(), n = basket.reduce((a, b) => a + b.qty, 0);
+  $('iTot').textContent = R(sub + fee);
+  const del = !delivered() || !n ? '' : fee ? ` + ${R(fee)} delivery (free from ${R(DEL_FREE)})` : ' · free delivery';
+  $('iDesc').textContent = n ? `${n} item${n > 1 ? 's' : ''}${icMode() === 'Wholesale' ? ' · wholesale' : ''}${del}` : 'Tap products above to add them';
   $('iDone').disabled = $('iDoneInv').disabled = !basket.length;
 }
 function renderBasket() {
@@ -1015,10 +1028,12 @@ function finishBasket(withInv) {
   if (!basket.length) { $('iDesc').textContent = 'Add a product first'; return; }
   const name = $('iClient').value.trim() || 'Walk-in', cid = resolveClient(name), pay = form.iPay === NP ? '' : form.iPay;
   const tm = day === TODAY() ? nowTime() : '12:00', wholesale = icMode() === 'Wholesale';
-  const made = basket.map(b => ({ id: newId(), kind: 'prod', line: 'Icon', date: day, time: tm, client: name, clientId: cid, stylist: '', codes: [b.code], qty: b.qty, amount: Math.round(b.unit * b.qty * 100) / 100, pay, notes: wholesale ? 'Wholesale' : '' }));
+  const note = [wholesale && 'Wholesale', delivered() && 'Delivered'].filter(Boolean).join(' · '), fee = delFee();
+  const made = basket.map(b => ({ id: newId(), kind: 'prod', line: 'Icon', date: day, time: tm, client: name, clientId: cid, stylist: '', codes: [b.code], qty: b.qty, amount: Math.round(b.unit * b.qty * 100) / 100, pay, notes: note }));
+  if (fee) made.push({ id: newId(), kind: 'prod', line: 'Icon', date: day, time: tm, client: name, clientId: cid, stylist: '', codes: ['DELIVERY'], qty: 1, amount: fee, pay, notes: 'Delivery fee' });
   made.forEach(addSale);
   const tot = made.reduce((a, x) => a + x.amount, 0), ids = new Set(made.map(x => x.id));
-  basket = []; $('iClient').value = ''; render();
+  basket = []; $('iClient').value = ''; form.iDel = 'Collect'; render();
   if (withInv) {
     const done = invoicedIds(), extra = norm(name) === 'walk-in' ? [] : sameVisit(made[0]).filter(x => !ids.has(x.id) && !done.has(x.id));
     makeInvoice([...extra, ...made], made[0], true);
@@ -1220,6 +1235,7 @@ function invoicePDF(rec, lines) {
       y += h; Ln(M + 3 * MM, y - 4 * MM, W - M - 3 * MM, y - 4 * MM, RULE, 0.4);
       tot += x.amount;
     }
+    if (L === 'Icon' && ls.some(x => /delivered/i.test(x.notes || '')) && !ls.some(x => x.codes[0] === 'DELIVERY')) T(cols[0], y, 'Delivery: free (orders of R1 500 and more)', 'Q', 500, 8, GREY);
     T(cols[2], y, 'Subtotal', 'Q', 500, 9, GREY, 'right'); T(cols[3], y, money(tot), 'Q', 700, 10, INK, 'right');
     parts.push([L, title]); y += 13 * MM;
   }
@@ -1344,7 +1360,7 @@ function iconSummary(m, head) {
   const { rows, ex, t } = monthData(m), name = $('mPick').selectedOptions[0].textContent, ic = t.L.Icon;
   const ix = ex.filter(e => accOf(e) === 'Icon'), ixt = ix.reduce((a, e) => a + e.amount, 0), cashEx = ix.filter(e => e.pay === 'Cash').reduce((a, e) => a + e.amount, 0);
   const lines = rows.filter(r => lineOf(r) === 'Icon').sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).map(r => `  ${r.date} ${r.codes[0]} ${nameOf(r, r.codes[0])} x${r.qty} ${R(r.amount)} (${r.pay})`);
-  return [...(head ? [`${S.salon} - ${name}`, ''] : []), `ICON (${BANK('Icon')})`, `Icon sales: ${R(ic.all)}`, '  ' + S.pays.map(p => `${p} ${R(ic[p] || 0)}`).join(' | '), `Icon expenses paid: ${R(ixt)}`, `Icon left after expenses: ${R(ic.all - ixt)}`, `Icon markup on products sold: ${R(ic.all - ic.cost)} (trade price ${R(ic.cost)})`, `To transfer ${BANK('Salon')} -> ${BANK('Icon')} (card + EFT): ${R((ic.Card || 0) + (ic.EFT || 0))}`, `Icon cash to deposit in ${BANK('Icon')}: ${R((ic.Cash || 0) - cashEx)}`, ...(lines.length ? ['', 'Icon sales:', ...lines] : [])];
+  return [...(head ? [`${S.salon} - ${name}`, ''] : []), `ICON (${BANK('Icon')})`, `Icon sales: ${R(ic.all)}`, '  ' + S.pays.map(p => `${p} ${R(ic[p] || 0)}`).join(' | '), `Icon expenses paid: ${R(ixt)}`, `Icon left after expenses: ${R(ic.all - ixt)}`, `Icon markup on products sold: ${R(ic.all - ic.cost)} (her cost: trade less 25%, ${R(ic.cost)})`, `To transfer ${BANK('Salon')} -> ${BANK('Icon')} (card + EFT): ${R((ic.Card || 0) + (ic.EFT || 0))}`, `Icon cash to deposit in ${BANK('Icon')}: ${R((ic.Cash || 0) - cashEx)}`, ...(lines.length ? ['', 'Icon sales:', ...lines] : [])];
 }
 $('cpIcon').onclick = () => { copyOut(iconSummary($('mPick').value, true).join('\n'), 'Icon summary');
 };
