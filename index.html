@@ -111,6 +111,7 @@ textarea{width:100%;min-height:160px;font:13px/1.4 ui-monospace,monospace;border
 .btn:disabled{opacity:.45;cursor:default}
 .ilines small.note{display:block}
 .ilines label>span:not(.n){flex:1;min-width:0}
+.edc{display:flex;align-items:center;gap:8px;flex:1;margin:0;color:var(--mut);font-size:14px}.edc input{flex:1;min-width:0}
 </style>
 <style>
 header{padding-top:max(18px,env(safe-area-inset-top))}
@@ -652,7 +653,7 @@ function actsHtml(r) {
   if (r.pay) pay = `<div class="arow"><span class="note">Paid by ${esc(r.pay)} when it was written in.</span><button type="button" class="linkish note" data-unpaid="1"><u>Change to not paid</u></button></div>`;
   else if (owe > 0) pay = `<h4>Take payment</h4><div class="arow"><label class="amtl" style="font-size:18px">R<input type="number" id="payAmt" min="0" step="1" inputmode="decimal" value="${owe}" aria-label="Amount paid"></label><input type="date" id="payDate" value="${TODAY()}" aria-label="Date paid"></div><div class="arow">${S.pays.map(p => `<button type="button" class="btn sm" data-paynow="${esc(p)}">${esc(p)}</button>`).join('')}</div><p class="note" style="margin:0">Still owes ${M(owe)}. For a part payment (half now, the rest at month-end) change the amount first.</p>`;
   if (ps.length) pay += `<ul class="plist">${ps.map(p => `<li><span>${esc(dshort(p.date))}: paid ${M(p.amount)} ${esc(p.pay)}</span><button type="button" class="rm" data-unpay="${esc(p.id)}" aria-label="Remove this payment">×</button></li>`).join('')}</ul>`;
-  return `<div class="acts">${pay}<h4>Move or change</h4><div class="arow"><input type="date" id="edDate" value="${esc(r.date)}" aria-label="Day"><input type="time" id="edTime" value="${esc(r.time)}" aria-label="Time"><label class="amtl" style="font-size:18px">R<input type="number" id="edAmt" min="0" value="${esc(r.amount)}" aria-label="Price"></label><button type="button" class="btn ghost sm" data-save="1">Save</button></div><div class="arow"><button type="button" class="btn ghost sm" data-inv="1">Invoice (PDF)</button><button type="button" class="btn ghost sm" data-open="${esc(r.clientId || '')}" data-name="${esc(r.client || '')}">Client file</button><button type="button" class="btn ghost sm" data-del="${id}" style="color:var(--berry)">Remove line</button></div></div>`;
+  return `<div class="acts">${pay}<h4>Move or change</h4><div class="arow"><label class="edc">Client<input id="edClient" list="clientList" autocomplete="off" value="${esc(r.client || 'Walk-in')}" aria-label="Client name"></label></div><div class="arow"><input type="date" id="edDate" value="${esc(r.date)}" aria-label="Day"><input type="time" id="edTime" value="${esc(r.time)}" aria-label="Time"><label class="amtl" style="font-size:18px">R<input type="number" id="edAmt" min="0" value="${esc(r.amount)}" aria-label="Price"></label><button type="button" class="btn ghost sm" data-save="1">Save</button></div><div class="arow"><button type="button" class="btn ghost sm" data-inv="1">Invoice (PDF)</button><button type="button" class="btn ghost sm" data-open="${esc(r.clientId || '')}" data-name="${esc(r.client || '')}">Client file</button><button type="button" class="btn ghost sm" data-del="${id}" style="color:var(--berry)">Remove line</button></div></div>`;
 }
 function clientInfo() {
   const n = $('fClient').value.trim(), c = n && clientByName(n);
@@ -956,6 +957,18 @@ function removePayment(id, quiet) {
   if (!quiet) toast('Payment removed', () => { S.payments.push(p); queue('undelPayment', { id }); });
 }
 function saveEdit(r) {
+  const nm = ($('edClient').value || '').trim() || 'Walk-in';
+  if (norm(nm) !== norm(r.client || 'Walk-in')) {
+    const was = r.client || 'Walk-in', cid = resolveClient(nm), wasWalk = norm(was) === 'walk-in' && !r.clientId;
+    const lines = wasWalk ? sameVisit(r) : [r], before = lines.map(x => ({ x, client: x.client, clientId: x.clientId }));
+    for (const x of lines) { x.client = nm; x.clientId = cid; queue('updateSale', { id: x.id, f: { Client: nm, ClientID: cid } }); }
+    const d0 = $('edDate').value || r.date, t0 = $('edTime').value || r.time, a0 = Math.max(0, Math.round((+$('edAmt').value || 0) * 100) / 100);
+    if (d0 === r.date && t0 === r.time && a0 === r.amount) {
+      openRow = ''; render();
+      toast(`${lines.length > 1 ? lines.length + ' lines' : 'Line'} moved from ${was} to ${nm}${clientById(cid) && !clientById(cid).phone ? '. Add the phone number under Client file' : ''}`, () => { for (const b of before) { b.x.client = b.client; b.x.clientId = b.clientId; queue('updateSale', { id: b.x.id, f: { Client: b.client, ClientID: b.clientId } }); } render(); });
+      return;
+    }
+  }
   const d = $('edDate').value || r.date, tm = $('edTime').value || r.time, a = Math.max(0, Math.round((+$('edAmt').value || 0) * 100) / 100);
   const old = { date: r.date, time: r.time, amount: r.amount };
   Object.assign(r, { date: d, time: tm, amount: a }); queue('updateSale', { id: r.id, f: { Date: d, Time: tm, Amount: a } }); openRow = ''; render();
