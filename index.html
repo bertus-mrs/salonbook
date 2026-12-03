@@ -112,6 +112,21 @@ textarea{width:100%;min-height:160px;font:13px/1.4 ui-monospace,monospace;border
 .ilines small.note{display:block}
 .ilines label>span:not(.n){flex:1;min-width:0}
 .edc{display:flex;align-items:center;gap:8px;flex:1;margin:0;color:var(--mut);font-size:14px}.edc input{flex:1;min-width:0}
+/* bulk sales tab: salons buying at trade price, kept away from the client side */
+.bright{display:grid;gap:16px;min-width:0}
+#bSell:empty{display:none}
+#iconForm.bulkmode .nobulk{display:none}
+.ord{border-top:1px solid var(--line);padding:12px 0}
+.ord .oh{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.ord .oh b{font:600 16px Outfit,sans-serif;color:var(--berry)}
+.ord .ol{font-size:14px;margin:6px 0 0;padding:0;list-style:none}
+.ord .ol li{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+.ord .ol li span:first-child{min-width:0}
+.ord .oa{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}
+.ord .opay{margin-top:10px;background:var(--blush);border-radius:12px;padding:10px 12px}
+.ord .opay .arow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.ord .opay input[type=date]{width:auto}
+.bform{display:grid;gap:4px}
 </style>
 <style>
 header{padding-top:max(18px,env(safe-area-inset-top))}
@@ -296,6 +311,7 @@ nav button.money{margin-left:auto}
     <button role="tab" data-v="day" aria-selected="true">Day book</button>
     <button role="tab" data-v="clients" aria-selected="false">Clients</button>
     <button role="tab" data-v="shop" aria-selected="false">Sell product</button>
+    <button role="tab" data-v="bulk" aria-selected="false">Bulk sales</button>
     <button role="tab" data-v="prices" aria-selected="false">Price list</button>
     <button role="tab" data-v="money" aria-selected="false" class="money">&#128274; Money</button>
   </nav>
@@ -351,13 +367,21 @@ nav button.money{margin-left:auto}
       <div class="chips grp" id="iBrands" style="margin-top:8px"></div>
       <div id="iList" class="ilist"></div>
       <h4 class="bh">Basket</h4><div id="iBasket" class="basket"></div>
-      <label for="iClient">Client (optional)</label><input id="iClient" list="clientList" autocomplete="off">
+      <label for="iClient" class="nobulk">Client (optional)</label><input id="iClient" class="nobulk" list="clientList" autocomplete="off">
       <label>Paid by</label><div class="chips" id="iPay"></div>
       <label>Collect or deliver</label><div class="chips" id="iDel"></div>
       <div class="price"><span class="note" id="iDesc">Tap products above to add them</span><span class="fig-n" id="iTot" style="color:var(--ic)">R0</span></div>
       <div class="two bbtn"><button class="btn ibtn" id="iDone">Done</button><button type="button" class="btn ibtn" id="iDoneInv">Done + Invoice</button></div>
     </form>
     <div class="card"><h3>Salon products on the shelf</h3><div class="scroll"><table><thead><tr><th>Code</th><th>Product</th><th class="n">Price</th><th class="n">Sold this month</th><th class="n">Left</th></tr></thead><tbody id="stockT"></tbody></table></div><p class="note">"Left" is the StartStock in the sheet minus everything sold since. Icon products are not stock-counted.</p></div>
+  </div>
+</section>
+<section id="v-bulk" hidden>
+  <div class="cl">
+    <div class="card clist"><div class="chead"><h3>Bulk customers</h3><button type="button" class="btn" id="bNew">+ New salon</button></div>
+      <p class="note">Salons that buy products from her at trade price. They stay on this tab only: not in the Day book or the client list.</p>
+      <div id="bList" class="cscroll"></div></div>
+    <div class="bright"><div id="bDetail" class="card"><p class="note">Pick a salon to see its orders.</p></div><div id="bSell"></div></div>
   </div>
 </section>
 <section id="v-money" hidden>
@@ -544,6 +568,11 @@ const svcBy = c => S.services.find(s => s.code === c);
 const norm = n => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const clientById = id => (S.clients || []).find(c => c.id === id);
 const fullName = c => [c.name, c.surname].filter(Boolean).join(' ');
+/* bulk customers (other salons buying at trade price) have IDs starting with B; their sales live on the Bulk sales tab only */
+const isBulkId = id => /^B/.test(String(id || ''));
+const isBulkSale = r => isBulkId(r.clientId);
+const shopClients = () => (S.clients || []).filter(c => !isBulkId(c.id));
+const bulkClients = () => (S.clients || []).filter(c => isBulkId(c.id));
 const clientByName = n => (S.clients || []).find(c => norm(fullName(c)) === norm(n)) || (S.clients || []).find(c => !c.surname && norm(c.name) === norm(n));
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function bdParts(b) { const m = String(b || '').match(/^(?:(\d{4})-)?(\d{2})-(\d{2})$/); return m ? { y: m[1] ? +m[1] : 0, m: +m[2], d: +m[3] } : null; }
@@ -555,7 +584,7 @@ function bdNext(b) {   // days until the next birthday (0 = today) and the age t
   return { days: Math.round((n - t) / 864e5), age: p.y ? n.getFullYear() - p.y : 0, date: localDate(n) };
 }
 function bdWhen(x) { return x.days === 0 ? 'today' : x.days === 1 ? 'tomorrow' : x.days < 7 ? 'on ' + new Date(x.date + 'T12:00:00').toLocaleDateString('en-ZA', { weekday: 'long' }) : 'on ' + dshort(x.date); }
-function upcomingBdays(within) { return (S.clients || []).map(c => ({ c, x: bdNext(c.birthday) })).filter(o => o.x && o.x.days <= within).sort((a, b) => a.x.days - b.x.days); }
+function upcomingBdays(within) { return shopClients().map(c => ({ c, x: bdNext(c.birthday) })).filter(o => o.x && o.x.days <= within).sort((a, b) => a.x.days - b.x.days); }
 function resolveClient(name) {
   const n = String(name || '').trim();
   if (!n || norm(n) === 'walk-in') return '';
@@ -620,7 +649,7 @@ function renderDay() {
   $('dayTitle').textContent = new Date(day + 'T12:00:00').toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'short' }) + (day === TODAY() ? ' · today' : ''); $('dayPick').value = day;
   if (!$('fTime').value) $('fTime').value = nowTime();
   if (!sheetOpen) $('fDate').value = day;
-  const rows = dayRows(day);
+  const rows = dayRows(day).filter(r => !isBulkSale(r));
   const nSvc = rows.filter(r => r.kind === 'svc').length, nProd = rows.filter(r => r.kind === 'prod').reduce((a, r) => a + (r.qty || 1), 0);
   const st = { booked: 0, part: 0, paid: 0 }; for (const r of rows) st[statusOf(r)]++;
   const tm = rows.map(r => r.time).filter(Boolean).sort();
@@ -631,7 +660,7 @@ function renderDay() {
   $('dayPage').innerHTML = rows.length ? rows.map(r => rowHtml(r, r.id === nextId)).join('')
     : `<div class="empty">Nothing booked for this day.${closed ? ' The salon is normally closed on this day.' : ''}<br><button type="button" class="btn" style="margin-top:12px" data-newbk="1">+ New booking</button></div>`;
   chips('fStylist', S.stylists, 'stylist'); chips('fPay', [NP, ...S.pays], 'pay');
-  $('clientList').innerHTML = (S.clients || []).map(c => `<option value="${esc(fullName(c))}">${esc(c.phone)}</option>`).join('');
+  $('clientList').innerHTML = shopClients().map(c => `<option value="${esc(fullName(c))}">${esc(c.phone)}</option>`).join('');
   const ub = upcomingBdays(7);
   $('dayBdays').hidden = !ub.length;
   $('dayBdays').innerHTML = ub.length ? '🎂 Birthdays: ' + ub.map(o => `<button type="button" class="linkish" data-open="${esc(o.c.id)}"><b>${esc(fullName(o.c))}</b></button> ${esc(bdWhen(o.x))}${o.x.age ? ' (' + o.x.age + ')' : ''}`).join(' · ') : '';
@@ -694,7 +723,7 @@ function readClientForm() {
 }
 function renderClients() {
   const nt = $('nText'), draft = noteEdit && nt ? [nt.value, document.activeElement === nt] : null;
-  const list = (S.clients || []).map(c => { const v = visitsOf(c); return { c, n: v.filter(x => x.kind === 'svc').length, last: v[0] ? v[0].date : '', tot: v.reduce((a, x) => a + x.amount, 0) }; });
+  const list = shopClients().map(c => { const v = visitsOf(c); return { c, n: v.filter(x => x.kind === 'svc').length, last: v[0] ? v[0].date : '', tot: v.reduce((a, x) => a + x.amount, 0) }; });
   const q = norm(clientQ);
   const shown = list.filter(x => !q || norm(fullName(x.c)).includes(q) || String(x.c.phone).replace(/\s/g, '').includes(q.replace(/\s/g, ''))).sort((a, b) => b.last.localeCompare(a.last) || fullName(a.c).localeCompare(fullName(b.c)));
   const ub = upcomingBdays(14);
@@ -739,13 +768,16 @@ function iconList() {
   $('iList').innerHTML = head + list.map(p => `<button type="button" class="ii" data-ic="${esc(p.code)}" aria-pressed="${basket.some(b => b.code === p.code)}"><span class="code i">${esc(p.code)}</span><span>${esc(p.name)}<small>${esc(p.brand)}${p.range ? ' · ' + esc(p.range) : ''}</small></span><b>${R(unitOf(p))}</b></button>`).join('');
 }
 function iconPrice() { renderBasket(); }
-function renderShop() {
-  $('sBank').textContent = `Salon money: goes to ${BANK('Salon')}.`;
-  $('iBank').textContent = `Icon money: kept apart, goes to ${BANK('Icon')}.`;
+function renderIconForm() {
   chips('iBrands', ['All', ...new Set((S.icon || []).filter(act).map(p => p.brand))], 'iBrand'); chips('iPay', [...S.pays, NP], 'iPay');
   $('iMode').hidden = !hasWholesale(); if (hasWholesale()) chips('iMode', ['Retail', 'Wholesale'], 'iMode', v => v === 'Wholesale' ? 'Wholesale (trade price)' : 'Retail');
   chips('iDel', ['Collect', 'Deliver'], 'iDel', v => v === 'Deliver' ? 'Deliver (R75 under R1 500)' : 'Collect');
   iconList(); renderBasket();
+}
+function renderShop() {
+  $('sBank').textContent = `Salon money: goes to ${BANK('Salon')}.`;
+  $('iBank').textContent = `Icon money: kept apart, goes to ${BANK('Icon')}.`;
+  renderIconForm();
   chips('sProd', S.products.filter(act).map(p => p.code), 'sProd', c => `<b>${esc(c)}</b> ${esc(prodBy(c).name)}`); chips('sPay', [...S.pays, NP], 'sPay');
   const p = prodBy(form.sProd), q = Math.max(1, +$('sQty').value || 1);
   $('sDesc').textContent = p ? `${p.name} x${q}` : 'No products in the sheet yet'; $('sAmt').textContent = R(p ? p.price * q : 0);
@@ -841,7 +873,7 @@ function renderPrices() {
 function render() {
   if (!S) return;
   $('salonName').textContent = S.salon || 'Salon Book'; document.title = S.salon || 'Salon Book';
-  ({ day: renderDay, clients: renderClients, shop: renderShop, money: renderMoney, prices: renderPrices })[view]();
+  ({ day: renderDay, clients: renderClients, shop: renderShop, bulk: renderBulk, money: renderMoney, prices: renderPrices })[view]();
 }
 
 /* ---------- actions ---------- */
@@ -849,7 +881,7 @@ let undoFn = null, toastT;
 function toast(msg, undo) { $('toastMsg').textContent = msg; undoFn = undo; $('undo').hidden = !undo; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 5000); }
 $('undo').onclick = () => { if (undoFn) { undoFn(); undoFn = null; render(); } $('toast').hidden = true; };
 
-$('tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; sheetOpen = false; openRow = ''; if (view === 'money' && b.dataset.v !== 'money' && showMoney) { showMoney = false; clearTimeout(moneyT); eyeBtn(); } view = b.dataset.v; for (const x of $('tabs').children) x.setAttribute('aria-selected', x === b); for (const s of document.querySelectorAll('main>section')) s.hidden = s.id !== 'v-' + view; render(); };
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; sheetOpen = false; openRow = ''; if (b.dataset.v !== 'bulk') endBulkSale(); if (view === 'money' && b.dataset.v !== 'money' && showMoney) { showMoney = false; clearTimeout(moneyT); eyeBtn(); } view = b.dataset.v; for (const x of $('tabs').children) x.setAttribute('aria-selected', x === b); for (const s of document.querySelectorAll('main>section')) s.hidden = s.id !== 'v-' + view; render(); };
 $('prev').onclick = () => { day = addDays(day, -1); render(); }; $('next').onclick = () => { day = addDays(day, 1); render(); }; $('today').onclick = () => { day = TODAY(); render(); };
 $('dayPick').onchange = e => { if (e.target.value) { day = e.target.value; render(); } };
 $('fClient').oninput = clientInfo;
@@ -1039,14 +1071,17 @@ $('iBasket').oninput = e => {
 };
 function finishBasket(withInv) {
   if (!basket.length) { $('iDesc').textContent = 'Add a product first'; return; }
-  const name = $('iClient').value.trim() || 'Walk-in', cid = resolveClient(name), pay = form.iPay === NP ? '' : form.iPay;
-  const tm = day === TODAY() ? nowTime() : '12:00', wholesale = icMode() === 'Wholesale';
+  const bc = bulkSelling && clientById(bulkSel);
+  const name = bc ? fullName(bc) : $('iClient').value.trim() || 'Walk-in', cid = bc ? bc.id : resolveClient(name), pay = form.iPay === NP ? '' : form.iPay;
+  const sday = bc ? (bulkDate || TODAY()) : day, tm = bc ? nowTime() : day === TODAY() ? nowTime() : '12:00', wholesale = icMode() === 'Wholesale';
   const note = [wholesale && 'Wholesale', delivered() && 'Delivered'].filter(Boolean).join(' · '), fee = delFee();
-  const made = basket.map(b => ({ id: newId(), kind: 'prod', line: 'Icon', date: day, time: tm, client: name, clientId: cid, stylist: '', codes: [b.code], qty: b.qty, amount: Math.round(b.unit * b.qty * 100) / 100, pay, notes: note }));
-  if (fee) made.push({ id: newId(), kind: 'prod', line: 'Icon', date: day, time: tm, client: name, clientId: cid, stylist: '', codes: ['DELIVERY'], qty: 1, amount: fee, pay, notes: 'Delivery fee' });
+  const made = basket.map(b => ({ id: newId(), kind: 'prod', line: 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: [b.code], qty: b.qty, amount: Math.round(b.unit * b.qty * 100) / 100, pay, notes: note }));
+  if (fee) made.push({ id: newId(), kind: 'prod', line: 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: ['DELIVERY'], qty: 1, amount: fee, pay, notes: 'Delivery fee' });
   made.forEach(addSale);
   const tot = made.reduce((a, x) => a + x.amount, 0), ids = new Set(made.map(x => x.id));
-  basket = []; $('iClient').value = ''; form.iDel = 'Collect'; render();
+  basket = []; $('iClient').value = ''; form.iDel = 'Collect';
+  if (bc) { endBulkSale(); bulkOpen = made[0].date + '|' + made[0].time; }
+  render();
   if (withInv) {
     const done = invoicedIds(), extra = norm(name) === 'walk-in' ? [] : sameVisit(made[0]).filter(x => !ids.has(x.id) && !done.has(x.id));
     makeInvoice([...extra, ...made], made[0], true);
@@ -1072,7 +1107,7 @@ $('expT').onclick = e => {
   toast('Expense removed', () => { S.exp.push(x); queue('undelExpense', { id }); });
 };
 $('mPick').onchange = render;
-$('mOwed').onclick = e => { const g = e.target.closest('[data-goto]'); if (!g) return; const r = S.sales.find(x => x.id === g.dataset.goto); if (!r) return; day = r.date; document.querySelector('#tabs [data-v=day]').click(); openRow = r.id; render(); };
+$('mOwed').onclick = e => { const g = e.target.closest('[data-goto]'); if (!g) return; const r = S.sales.find(x => x.id === g.dataset.goto); if (!r) return; if (isBulkSale(r)) { bulkSel = r.clientId; bulkOpen = r.date + '|' + r.time; document.querySelector('#tabs [data-v=bulk]').click(); return; } day = r.date; document.querySelector('#tabs [data-v=day]').click(); openRow = r.id; render(); };
 $('v-prices').addEventListener('change', e => {
   const t = e.target, price = Math.max(0, +t.value || 0);
   if (t.dataset.sp) { svcBy(t.dataset.sp).price = price; queue('setPrice', { kind: 'svc', code: t.dataset.sp, price }); toast('Price updated'); }
@@ -1385,6 +1420,118 @@ $('cpCsv').onclick = () => {
     ...ex.slice().sort((a, b) => a.date.localeCompare(b.date)).map(e => [accOf(e), 'Expense', e.date, '', '', '', q(e.cat), q(e.desc), 1, (-e.amount).toFixed(2), e.pay, ''].join(','))];
   copyOut(lines.join('\n'), 'All lines');
 };
+
+/* ---------- Bulk sales: other salons buying at trade price, on their own tab ---------- */
+let bulkSel = '', bulkSelling = false, bulkDate = '', bulkOpen = '', bulkSaved = null;
+const iconHome = { parent: $('iconForm').parentNode, next: $('iconForm').nextElementSibling };
+const showDetail = id => { const el = $(id); if (innerWidth < 860 && el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth' }); };
+function startBulkSale() {
+  if (bulkSelling) return;
+  bulkSelling = true; bulkDate = TODAY(); bulkOpen = '';
+  bulkSaved = { basket, iMode: form.iMode, iPay: form.iPay, iDel: form.iDel, client: $('iClient').value };
+  basket = []; form.iMode = 'Wholesale'; form.iPay = NP; form.iDel = 'Collect';
+  const f = $('iconForm'); f.classList.add('bulkmode'); $('bSell').appendChild(f);
+  render(); showDetail('bDetail');
+}
+function endBulkSale() {
+  if (!bulkSelling) return;
+  bulkSelling = false;
+  const f = $('iconForm'); f.classList.remove('bulkmode'); iconHome.parent.insertBefore(f, iconHome.next);
+  if (bulkSaved) { basket = bulkSaved.basket; form.iMode = bulkSaved.iMode; form.iPay = bulkSaved.iPay; form.iDel = bulkSaved.iDel; $('iClient').value = bulkSaved.client; bulkSaved = null; }
+}
+/* one order = everything rung up for that salon in one go (same date and time) */
+function bulkOrders(c) {
+  const g = {};
+  for (const r of S.sales) if (r.clientId === c.id) { const k = r.date + '|' + r.time; (g[k] = g[k] || []).push(r); }
+  const list = Object.entries(g).map(([k, lines]) => ({ k, date: lines[0].date, time: lines[0].time, lines, tot: lines.reduce((a, x) => a + x.amount, 0), owe: lines.reduce((a, x) => a + owingOf(x), 0), paid: lines.reduce((a, x) => a + paidOf(x), 0) }));
+  list.sort((a, b) => a.k.localeCompare(b.k)); list.forEach((o, i) => { o.n = i + 1; });
+  return list.reverse();
+}
+const invsOn = lines => [...new Set((S.invoices || []).filter(i => lines.some(x => String(i.saleIds || '').split(',').includes(x.id))).map(i => i.no))];
+function bulkForm(c) {
+  return `<div class="bform"><label for="bName">Salon / business name</label><input id="bName" value="${esc(c.name)}" autocomplete="off" placeholder="e.g. Glam Studio">
+    <label for="bPhone">Phone number</label><input id="bPhone" value="${esc(c.phone)}" inputmode="tel" autocomplete="off" placeholder="e.g. 082 123 4567">
+    <label for="bNotes">Notes (contact person, address, delivery)</label><textarea id="bNotes" class="ta" rows="3">${esc(c.notes)}</textarea></div>`;
+}
+function orderHtml(o) {
+  const invs = invsOn(o.lines), done = invoicedIds(), open = bulkOpen === o.k;
+  const st = o.owe <= 0 ? '<span class="note">Paid</span>' : o.paid > 0 ? `<span class="stp part">owes ${M(o.owe)}</span>` : '<span class="stp booked">not paid</span>';
+  const pay = open && o.owe > 0 ? `<div class="opay"><div class="arow"><label class="amtl" style="font-size:18px">R<input type="number" id="bpAmt" min="0" step="1" inputmode="decimal" value="${Math.round(o.owe * 100) / 100}" aria-label="Amount paid"></label><input type="date" id="bpDate" value="${TODAY()}" aria-label="Date paid"></div><div class="arow">${S.pays.map(p => `<button type="button" class="btn sm" data-bpaynow="${esc(p)}">${esc(p)}</button>`).join('')}</div><p class="note" style="margin:0">Still owes ${M(o.owe)}. For a part payment change the amount first.</p></div>` : '';
+  return `<div class="ord" data-ok="${esc(o.k)}"><div class="oh"><span><b>Order ${o.n}</b> <span class="note">${esc(dshort(o.date))} ${esc(o.date.slice(0, 4))}</span></span><b>${M(o.tot)}</b></div>
+    <ul class="ol">${o.lines.map(x => `<li><span>${esc(nameOf(x, x.codes[0]))}${x.codes[0] === 'DELIVERY' ? '' : ' <span class="note">x' + (x.qty || 1) + '</span>'}</span><span>${M(x.amount)}</span></li>`).join('')}</ul>
+    <div class="oa">${st}${invs.map(no => `<button type="button" class="btn ghost sm" data-breinv="${esc(no)}">${esc(no)} PDF</button>`).join('')}${o.lines.some(x => !done.has(x.id)) ? `<button type="button" class="btn ghost sm" data-binv="1">${invs.length ? 'Invoice the rest' : 'Make invoice'}</button>` : ''}${o.owe > 0 ? `<button type="button" class="btn sm" data-bpay="1">${open ? 'Close' : 'Take payment'}</button>` : ''}<button type="button" class="linkish note" data-bdel="1" style="margin-left:auto"><u>Remove order</u></button></div>${pay}</div>`;
+}
+function renderBulk() {
+  const list = bulkClients().map(c => { const os = bulkOrders(c); return { c, n: os.length, last: os[0] ? os[0].date : '', owe: os.reduce((a, o) => a + o.owe, 0) }; })
+    .sort((a, b) => b.last.localeCompare(a.last) || fullName(a.c).localeCompare(fullName(b.c)));
+  $('bList').innerHTML = list.map(x => `<button type="button" class="ci" data-bid="${esc(x.c.id)}" aria-current="${x.c.id === bulkSel}"><span><b>${esc(fullName(x.c))}</b><small>${x.n} order${x.n === 1 ? '' : 's'}${x.last ? ' · last ' + esc(dshort(x.last)) : ''}</small></span><span class="amt">${x.owe > 0 ? 'owes ' + M(x.owe) : ''}</span></button>`).join('') || '<p class="note" style="margin:10px 2px">No bulk customers yet. Tap + New salon to add the first one.</p>';
+  if (bulkSel === 'NEW') { $('bDetail').innerHTML = `<h2>New bulk customer</h2>${bulkForm({ name: '', phone: '', notes: '' })}<div class="nrow" style="margin-top:12px"><button type="button" class="btn" id="bAdd">Add salon</button><button type="button" class="linkish" id="bAddCancel">Cancel</button></div>`; return; }
+  const c = clientById(bulkSel);
+  if (!c || !isBulkId(c.id)) { $('bDetail').innerHTML = '<p class="note">Pick a salon to see its orders, or add a new one.</p>'; return; }
+  if (bulkSelling) {
+    $('bDetail').innerHTML = `<div class="chead"><div><h2>New order</h2><p class="note" style="margin:2px 0 0">for <b>${esc(fullName(c))}</b> · trade prices filled in, change a price in the basket if needed</p></div><button type="button" class="btn ghost sm" id="bCancel">Cancel</button></div><label for="bDate">Order date</label><input type="date" id="bDate" value="${esc(bulkDate)}" style="width:auto">`;
+    renderIconForm(); return;
+  }
+  const os = bulkOrders(c), tot = os.reduce((a, o) => a + o.tot, 0), owe = os.reduce((a, o) => a + o.owe, 0);
+  $('bDetail').innerHTML = `<div class="chead"><div><h2>${esc(fullName(c))}</h2><p class="note">${c.phone ? `<a href="tel:${esc(fmtPhone(c.phone).replace(/\s/g, ''))}">${esc(fmtPhone(c.phone))}</a> · ` : ''}bulk customer since ${esc(dshort(c.created || TODAY()))}</p></div><button type="button" class="btn" id="bSellBtn">+ New order</button></div>
+    ${c.notes ? `<div class="cnote">${esc(c.notes)}</div>` : ''}
+    <div class="stats"><div><small>Orders</small><b>${os.length}</b></div><div><small>Total bought</small><b>${M(tot)}</b></div><div><small>Still owes</small><b${owe > 0 ? ' style="color:var(--berry)"' : ''}>${M(owe)}</b></div></div>
+    <details${c.phone ? '' : ' open'}><summary class="note" style="cursor:pointer">${c.phone ? 'Edit details' : 'Add phone number'}</summary>${bulkForm(c)}<button type="button" class="btn" id="bSave" style="margin-top:10px">Save</button></details>
+    <h3 style="margin:18px 0 4px">Orders</h3>
+    ${os.map(orderHtml).join('') || '<p class="note">No orders yet. Tap + New order to ring up the first one.</p>'}`;
+}
+function readBulkForm() {
+  const name = $('bName').value.trim().replace(/\s+/g, ' ');
+  if (!name) { toast('Type the salon name'); return null; }
+  return { name, surname: '', phone: $('bPhone').value.trim(), birthday: '', notes: $('bNotes').value.trim() };
+}
+$('bNew').onclick = () => { endBulkSale(); bulkSel = 'NEW'; render(); showDetail('bDetail'); const n = $('bName'); if (n) n.focus(); };
+$('bList').onclick = e => { const b = e.target.closest('[data-bid]'); if (!b) return; endBulkSale(); bulkSel = b.dataset.bid; bulkOpen = ''; render(); showDetail('bDetail'); };
+$('bDetail').onchange = e => { if (e.target.id === 'bDate') bulkDate = e.target.value || TODAY(); };
+$('bDetail').onclick = e => {
+  const t = e.target;
+  if (t.id === 'bAddCancel') { bulkSel = ''; render(); return; }
+  if (t.id === 'bAdd') {
+    const f = readBulkForm(); if (!f) return;
+    const dup = bulkClients().find(x => norm(fullName(x)) === norm(f.name));
+    if (dup) { toast('That salon is already on the list'); bulkSel = dup.id; render(); return; }
+    const nc = { id: 'B' + newId().slice(1), ...f, created: TODAY() };
+    S.clients = S.clients || []; S.clients.push(nc); queue('addClient', nc); bulkSel = nc.id; render(); toast(`${nc.name} added to bulk customers`); return;
+  }
+  const c = clientById(bulkSel); if (!c) return;
+  if (t.id === 'bSellBtn') { startBulkSale(); return; }
+  if (t.id === 'bCancel') { endBulkSale(); render(); return; }
+  if (t.id === 'bSave') { const f = readBulkForm(); if (!f) return; Object.assign(c, f); queue('updateClient', { id: c.id, ...f }); render(); toast('Saved'); return; }
+  const ri = t.closest('[data-breinv]');
+  if (ri) { const rec = (S.invoices || []).find(i => i.no === ri.dataset.breinv); if (rec) { const ids = String(rec.saleIds).split(','); deliverPDF(invoicePDF(rec, S.sales.filter(x => ids.includes(x.id))), `Invoice ${rec.no} ${rec.client}`, true); } return; }
+  const box = t.closest('[data-ok]'); if (!box) return;
+  const o = bulkOrders(c).find(x => x.k === box.dataset.ok); if (!o) return;
+  if (t.closest('[data-bpay]')) { bulkOpen = bulkOpen === o.k ? '' : o.k; render(); return; }
+  const pn = t.closest('[data-bpaynow]'); if (pn) { payOrder(o, pn.dataset.bpaynow); return; }
+  if (t.closest('[data-binv]')) { const done = invoicedIds(), rest = o.lines.filter(x => !done.has(x.id)); makeInvoice(rest.length ? rest : o.lines, o.lines[0], true); render(); return; }
+  if (t.closest('[data-bdel]')) {
+    const gone = o.lines, ids = new Set(gone.map(x => x.id));
+    S.sales = S.sales.filter(x => !ids.has(x.id)); gone.forEach(x => queue('delSale', { id: x.id })); bulkOpen = ''; render();
+    toast(`Order ${o.n} removed`, () => { S.sales.push(...gone); gone.forEach(x => queue('undelSale', { id: x.id })); });
+  }
+};
+/* a payment for an order is spread over its lines, oldest line first */
+function payOrder(o, method) {
+  const amt = Math.round((parseFloat(String($('bpAmt').value).replace(',', '.')) || 0) * 100) / 100;
+  if (!(amt > 0)) { toast('Type the amount paid'); return; }
+  if (amt > o.owe + 0.001) { toast('That is more than the ' + R(o.owe) + ' still owed'); return; }
+  const d = $('bpDate').value || TODAY(), made = []; let left = amt;
+  S.payments = S.payments || [];
+  for (const r of o.lines) {
+    if (left <= 0) break;
+    const ow = owingOf(r); if (ow <= 0) continue;
+    const a = Math.round(Math.min(ow, left) * 100) / 100, p = { id: newId(), saleId: r.id, date: d, amount: a, pay: method };
+    S.payments.push(p); queue('addPayment', p); made.push(p); left = Math.round((left - a) * 100) / 100;
+  }
+  const still = o.lines.reduce((a, x) => a + owingOf(x), 0);
+  if (still <= 0) bulkOpen = '';
+  render(); toast(`${o.lines[0].client} paid ${R(amt)} ${method}${still > 0 ? ', still owes ' + R(still) : ''}`, () => { made.forEach(p => removePayment(p.id, true)); });
+}
 
 /* ---------- start ---------- */
 $('gateForm').onsubmit = async e => {
