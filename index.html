@@ -319,6 +319,9 @@ nav button.money{margin-left:auto}
 .linkish:hover b{text-decoration:underline}
 @media(max-width:860px){.cl{grid-template-columns:minmax(0,1fr)}.cscroll{max-height:40vh}}
 .err{color:var(--berry);font-size:14px;min-height:1.4em;margin-top:8px}
+.cback{display:none}
+@media(max-width:860px){.cl.open #cDetail{order:-1}.cl.open .cback{display:inline-flex}}
+.cdet summary.miss{color:var(--berry);font-weight:600;font-size:14px;margin:4px 0}
 </style>
 </head>
 <body>
@@ -780,9 +783,11 @@ function renderClients() {
   $('cBdays').hidden = !ub.length;
   $('cCount').textContent = `${shown.length} of ${list.length} clients, most recent visit first`;
   $('cList').innerHTML = shown.map(x => `<button type="button" class="ci" data-cid="${esc(x.c.id)}" aria-current="${x.c.id === clientSel}"><span><b>${esc(fullName(x.c))}</b><small>${x.n} visit${x.n === 1 ? '' : 's'}${x.last ? ' · last ' + esc(dshort(x.last)) : ''}</small></span><span class="amt">${M(x.tot)}</span></button>`).join('') || '<p class="note">No client found.</p>';
-  if (clientSel === 'NEW') { $('cDetail').innerHTML = `<h2>New client</h2>${clientForm({ name: '', surname: '', phone: '', birthday: '', notes: '' })}<div class="nrow" style="margin-top:12px"><button type="button" class="btn" id="cAdd">Add client</button><button type="button" class="linkish" id="cCancel">Cancel</button></div>`; return; }
+  if (clientSel === 'NEW') { document.querySelector('#v-clients .cl').classList.add('open'); $('cDetail').innerHTML = `<h2>New client</h2>${clientForm({ name: '', surname: '', phone: '', birthday: '', notes: '' })}<div class="nrow" style="margin-top:12px"><button type="button" class="btn" id="cAdd">Add client</button><button type="button" class="linkish" id="cCancel">Cancel</button></div>`; return; }
   const c = clientById(clientSel);
+  document.querySelector('#v-clients .cl').classList.toggle('open', !!c);
   if (!c) { $('cDetail').innerHTML = '<p class="note">Pick a client to see their history, or add a new client.</p>'; return; }
+  const cdo = document.querySelector('#cDetail details.cdet'), detOpen = !!(cdo && cdo.open && cdo.dataset.cid === c.id), fv = detOpen ? [...cdo.querySelectorAll('input,textarea,select')].map(x => [x.id, x.value]) : [];
   const bx = bdNext(c.birthday), missing = !c.phone || !c.birthday;
   const v = visitsOf(c), svc = v.filter(x => x.kind === 'svc'), tot = v.reduce((a, x) => a + x.amount, 0), owe = v.reduce((a, x) => a + owingOf(x), 0);
   const invs = (S.invoices || []).filter(i => i.clientId ? i.clientId === c.id : norm(i.client) === norm(fullName(c))).sort((a, b) => b.no.localeCompare(a.no));
@@ -790,17 +795,18 @@ function renderClients() {
   const favTop = Object.entries(fav).sort((a, b) => b[1] - a[1])[0];
   const gaps = []; for (let i = 0; i < svc.length - 1; i++) gaps.push((new Date(svc[i].date) - new Date(svc[i + 1].date)) / 864e5);
   const every = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : 0;
-  $('cDetail').innerHTML = `<div class="chead"><div><h2>${esc(fullName(c))}</h2><p class="note">${c.phone ? `<a href="tel:${esc(fmtPhone(c.phone).replace(/\s/g, ''))}">${esc(fmtPhone(c.phone))}</a> · ` : ''}${c.birthday ? '🎂 ' + esc(bdText(c.birthday)) + ' · ' : ''}client since ${esc(dshort(c.created || (svc[svc.length - 1] || {}).date || TODAY()))}</p></div><button type="button" class="btn" id="bookAgain">Book again</button></div>
+  $('cDetail').innerHTML = `<button type="button" class="linkish cback" id="cBack">‹ All clients</button><div class="chead"><div><h2>${esc(fullName(c))}</h2><p class="note">${c.phone ? `<a href="tel:${esc(fmtPhone(c.phone).replace(/\s/g, ''))}">${esc(fmtPhone(c.phone))}</a> · ` : ''}${c.birthday ? '🎂 ' + esc(bdText(c.birthday)) + ' · ' : ''}client since ${esc(dshort(c.created || (svc[svc.length - 1] || {}).date || TODAY()))}</p></div><button type="button" class="btn" id="bookAgain">Book again</button></div>
     ${bx && bx.days <= 14 ? `<div class="bdnote">🎂 Birthday ${esc(bdWhen(bx))}${bx.age ? ': turns ' + bx.age : ''}!</div>` : ''}
     ${c.notes ? `<div class="cnote">${esc(c.notes)}</div>` : ''}
     ${(() => { const ln = v.find(x => x.notes); return ln ? `<div class="lastnote"><b>Last visit note (${esc(dshort(ln.date))}, ${esc(ln.codes.join('+'))}):</b>\n${esc(ln.notes)}</div>` : ''; })()}
     <div class="stats"><div><small>Visits</small><b>${svc.length}</b></div><div><small>Total spent</small><b>${M(tot)}</b></div>${owe > 0 ? `<div><small>Still owes</small><b style="color:var(--berry)">${M(owe)}</b></div>` : ''}<div><small>Average visit</small><b>${M(svc.length ? svc.reduce((a, x) => a + x.amount, 0) / svc.length : 0)}</b></div><div><small>Comes every</small><b>${every ? every + ' days' : '-'}</b></div><div><small>Usual</small><b>${favTop ? esc(favTop[0]) : '-'}</b>${favTop && svcBy(favTop[0]) ? `<small>${esc(shortName(svcBy(favTop[0])))}</small>` : ''}</div></div>
-    <details${missing ? ' open' : ''}><summary class="note" style="cursor:pointer">${missing ? 'Add ' + [!c.phone && 'phone number', !c.birthday && 'birthday'].filter(Boolean).join(' and ') : 'Edit client details'}</summary>
+    <details class="cdet" data-cid="${esc(c.id)}"${detOpen ? ' open' : ''}><summary class="${missing ? 'miss' : 'note'}" style="cursor:pointer">${missing ? '➕ ' : ''}${missing ? 'Add ' + [!c.phone && 'phone number', !c.birthday && 'birthday'].filter(Boolean).join(' and ') : 'Edit client details'}</summary>
       ${clientForm(c)}
       <button type="button" class="btn" id="cSave" style="margin-top:10px">Save client</button></details>
-    ${invs.length ? `<h3 style="margin:18px 0 4px">Invoices</h3><ul class="plist">${invs.map(i => `<li><span><b>${esc(i.no)}</b> <span class="note">${esc(dshort(i.date))}${i.line === 'Icon' ? ' · Icon' : ''}</span> ${M(i.total)}</span><button type="button" class="btn ghost sm" data-reinv="${esc(i.no)}">PDF</button></li>`).join('')}</ul>` : ''}
     <h3 style="margin:18px 0 4px">History</h3>
-    ${v.map(x => `<div class="visit"><div class="d">${esc(dshort(x.date))}<small>${esc(x.date.slice(0, 4))} · ${esc(x.time)}</small></div><div class="what"><span class="codes" style="justify-content:flex-start">${x.codes.map(code => `<span class="code${codeCls(x)}${isQuick(code) ? ' x' : ''}">${esc(codeTxt(code))}</span>`).join('')}</span><div>${lineOf(x) === 'Icon' ? 'Icon: ' : ''}${esc(x.codes.map(code => nameOf(x, code)).join(' + '))}${x.kind === 'prod' ? ' x' + x.qty : ''}</div><small class="note">${esc(x.stylist || '')}${x.stylist ? ' · ' : ''}${esc(x.pay)}</small></div><div class="amt">${M(x.amount)}${statusOf(x) !== 'paid' ? `<br><span class="stp ${statusOf(x)}">${statusOf(x) === 'part' ? 'owes ' + M(owingOf(x)) : 'not paid'}</span>` : ''}</div><div class="vfull">${noteEdit === x.id ? `<div class="nedit"><textarea id="nText" placeholder="e.g. 7.1 + 6% (60g), 30g 6.66 red, 35 min. Next time less red.">${esc(x.notes || '')}</textarea><div class="nrow"><button type="button" class="btn" data-nsave="${esc(x.id)}">Save note</button><button type="button" class="linkish" data-ncancel="1">Cancel</button><button type="button" class="linkish" data-ntpl="1">Use formula layout</button></div></div>` : `${x.notes ? `<div class="vn">${esc(x.notes)}</div>` : ''}${x.kind === 'svc' ? `<button type="button" class="nbtn" data-nedit="${esc(x.id)}">${x.notes ? 'Edit note' : '+ Add note'}</button>` : ''}`}</div></div>`).join('') || '<p class="note">No visits yet.</p>'}`;
+    ${v.map(x => `<div class="visit"><div class="d">${esc(dshort(x.date))}<small>${esc(x.date.slice(0, 4))} · ${esc(x.time)}</small></div><div class="what"><span class="codes" style="justify-content:flex-start">${x.codes.map(code => `<span class="code${codeCls(x)}${isQuick(code) ? ' x' : ''}">${esc(codeTxt(code))}</span>`).join('')}</span><div>${lineOf(x) === 'Icon' ? 'Icon: ' : ''}${esc(x.codes.map(code => nameOf(x, code)).join(' + '))}${x.kind === 'prod' ? ' x' + x.qty : ''}</div><small class="note">${esc(x.stylist || '')}${x.stylist ? ' · ' : ''}${esc(x.pay)}</small></div><div class="amt">${M(x.amount)}${statusOf(x) !== 'paid' ? `<br><span class="stp ${statusOf(x)}">${statusOf(x) === 'part' ? 'owes ' + M(owingOf(x)) : 'not paid'}</span>` : ''}</div><div class="vfull">${noteEdit === x.id ? `<div class="nedit"><textarea id="nText" placeholder="e.g. 7.1 + 6% (60g), 30g 6.66 red, 35 min. Next time less red.">${esc(x.notes || '')}</textarea><div class="nrow"><button type="button" class="btn" data-nsave="${esc(x.id)}">Save note</button><button type="button" class="linkish" data-ncancel="1">Cancel</button><button type="button" class="linkish" data-ntpl="1">Use formula layout</button></div></div>` : `${x.notes ? `<div class="vn">${esc(x.notes)}</div>` : ''}${x.kind === 'svc' ? `<button type="button" class="nbtn" data-nedit="${esc(x.id)}">${x.notes ? 'Edit note' : '+ Add note'}</button>` : ''}`}</div></div>`).join('') || '<p class="note">No visits yet.</p>'}
+    ${invs.length ? `<h3 style="margin:18px 0 4px">Invoices</h3><ul class="plist">${invs.map(i => `<li><span><b>${esc(i.no)}</b> <span class="note">${esc(dshort(i.date))}${i.line === 'Icon' ? ' · Icon' : ''}</span> ${M(i.total)}</span><button type="button" class="btn ghost sm" data-reinv="${esc(i.no)}">PDF</button></li>`).join('')}</ul>` : ''}`;
+  for (const [id, val] of fv) if (id && $(id)) $(id).value = val;
   if (draft && $('nText')) { $('nText').value = draft[0]; if (draft[1]) $('nText').focus(); }
 }
 function iconList() {
@@ -958,12 +964,12 @@ function openClient(id, name) {
   render(); window.scrollTo(0, 0);
 }
 $('cSearch').oninput = e => { clientQ = e.target.value; render(); };
-$('cNew').onclick = () => { clientSel = 'NEW'; noteEdit = ''; render(); const cd = $('cDetail'); if (innerWidth < 760 && cd.scrollIntoView) cd.scrollIntoView({ behavior: 'smooth' }); const n = $('cName'); if (n) n.focus(); };
-$('cBdays').onclick = e => { const b = e.target.closest('[data-cid]'); if (b) { clientSel = b.dataset.cid; noteEdit = ''; render(); const cd = $('cDetail'); if (innerWidth < 760 && cd.scrollIntoView) cd.scrollIntoView({ behavior: 'smooth' }); } };
+$('cNew').onclick = () => { clientSel = 'NEW'; noteEdit = ''; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); const n = $('cName'); if (n) n.focus(); };
+$('cBdays').onclick = e => { const b = e.target.closest('[data-cid]'); if (b) { clientSel = b.dataset.cid; noteEdit = ''; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); } };
 $('dayBdays').onclick = e => { const o = e.target.closest('[data-open]'); if (o) openClient(o.dataset.open, ''); };
-$('cList').onclick = e => { const b = e.target.closest('[data-cid]'); if (b) { clientSel = b.dataset.cid; noteEdit = ''; render(); const cd = $('cDetail'); if (innerWidth < 760 && cd.scrollIntoView) cd.scrollIntoView({ behavior: 'smooth' }); } };
+$('cList').onclick = e => { const b = e.target.closest('[data-cid]'); if (b) { clientSel = b.dataset.cid; noteEdit = ''; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); } };
 $('cDetail').onclick = e => {
-  if (e.target.id === 'cCancel') { clientSel = ''; render(); return; }
+  if (e.target.id === 'cCancel' || e.target.id === 'cBack') { clientSel = ''; noteEdit = ''; render(); window.scrollTo(0, 0); return; }
   const ri = e.target.closest('[data-reinv]'); if (ri) { const rec = (S.invoices || []).find(i => i.no === ri.dataset.reinv); if (rec) { const ids = rec.saleIds.split(','), ls = S.sales.filter(x => ids.includes(x.id)); deliverPDF(invoicePDF(rec, ls), `Invoice ${rec.no} ${rec.client}`, true); } return; }
   if (e.target.id === 'cAdd') {
     const f = readClientForm(); if (!f) return;
