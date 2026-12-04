@@ -214,6 +214,19 @@ header{padding-top:max(18px,env(safe-area-inset-top))}
 }
 @media(min-width:861px){#fClose{display:none}.sheetbg{display:none!important}.cols>.sheet{position:sticky;top:12px}}
 /* invoice panel */
+.dact .btn{white-space:nowrap}
+.remnudge{display:block;width:100%;margin:0 0 10px;padding:10px 12px;border-radius:10px;border:1px solid #9fd9b4;background:#e9f8ef;color:#0b3d20;font-size:15px;text-align:left;cursor:pointer}
+.remnudge b{color:#0b3d20}
+.rhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 10px}
+.rhead b{font-size:17px}
+.rlist{list-style:none;margin:0;padding:0}
+.rlist li{display:grid;grid-template-columns:3.2em minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.rlist li.sent{opacity:.6}
+.rlist .t{font-family:Outfit,sans-serif;font-weight:600}
+.rlist .nm b{display:block}
+.wa{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;background:#25d366;color:#05301a;font-weight:700;padding:8px 14px;min-height:40px;text-decoration:none;white-space:nowrap}
+.wa.again{background:transparent;border:1px solid #25d366;color:inherit;font-weight:600}
+.rcount{font-size:14px;margin:0 0 8px}
 .panel{position:fixed;inset:0;z-index:40;background:#0007;display:grid;place-items:end center;padding:0}
 .panel>.card{width:min(100%,560px);max-height:94vh;overflow-y:auto;border-radius:18px 18px 0 0;background:var(--bg);padding-bottom:max(18px,env(safe-area-inset-bottom))}
 @media(min-width:861px){.panel{place-items:center}.panel>.card{border-radius:18px}}
@@ -320,9 +333,10 @@ nav button.money{margin-left:auto}
 <section id="v-day">
   <div class="dayhead2">
     <div class="dnav"><button class="btn ghost sm" id="prev" aria-label="Previous day">&lsaquo;</button><div class="dtitle"><h2 id="dayTitle"></h2><input type="date" id="dayPick" class="dpick" aria-label="Pick a day"></div><button class="btn ghost sm" id="next" aria-label="Next day">&rsaquo;</button></div>
-    <div class="dact"><button class="btn ghost sm" id="today">Today</button><button class="btn sm" id="newBk">+ New booking</button></div>
+    <div class="dact"><button class="btn ghost sm" id="today">Today</button><button class="btn ghost sm" id="remBtn">&#128172; Remind</button><button class="btn sm" id="newBk">+ New booking</button></div>
   </div>
   <p class="dsum" id="daySum"></p>
+  <button type="button" class="remnudge" id="remNudge" hidden></button>
   <p id="dayBdays" class="bdays" hidden></p>
   <div class="cols">
     <div class="page diary" id="dayPage"></div>
@@ -463,6 +477,7 @@ nav button.money{margin-left:auto}
       <div class="chips"><button type="button" class="btn ghost" id="refresh">Refresh from sheet</button><button type="button" class="btn ghost" id="signout">Sign out</button></div></div>
   </div>
 </section>
+<div class="panel" id="remPanel" hidden><div class="card" id="remCard"></div></div>
 <div class="panel" id="invPanel" hidden><div class="card" id="invCard"></div></div>
 </main>
 <div class="toast" id="toast" hidden><span id="toastMsg"></span><button id="undo">Undo</button></div>
@@ -664,6 +679,7 @@ function renderDay() {
   const ub = upcomingBdays(7);
   $('dayBdays').hidden = !ub.length;
   $('dayBdays').innerHTML = ub.length ? '🎂 Birthdays: ' + ub.map(o => `<button type="button" class="linkish" data-open="${esc(o.c.id)}"><b>${esc(fullName(o.c))}</b></button> ${esc(bdWhen(o.x))}${o.x.age ? ' (' + o.x.age + ')' : ''}`).join(' · ') : '';
+  remNudge();
   clientInfo();
   const live = S.services.filter(act), groups = [...new Set(live.map(s => s.group || 'Other'))];
   chips('grpBtns', groups, 'grp');
@@ -1145,6 +1161,87 @@ $('invSaveSet').onclick = () => {
     if (v !== (S.invoice[k] || '')) { S.invoice[k] = v; queue('setSetting', { key, value: v }); }
   }
   toast('Invoice details saved');
+};
+
+/* ---------- WhatsApp reminders: the day before, one tap per client opens WhatsApp with the message written ---------- */
+const K_REM = 'sb-remind', K_REMTXT = 'sb-remind-text';
+const REM_DEFAULT = 'Hi {name} 😊\n\nJust a friendly reminder of your appointment {day} at {time} at {salon}.\n\nPlease note: if an appointment is not cancelled at least 12 hours before the time, 60% of the scheduled service fee will be charged.\n\nSee you then! 💇‍♀️';
+let remDay = '';
+const dlong = d => { const x = new Date(d + 'T12:00:00'); return x.toLocaleDateString('en-ZA', { weekday: 'long' }) + ' ' + x.getDate() + ' ' + MONTHS[x.getMonth()]; };
+const remText = () => ls.get(K_REMTXT, '') || REM_DEFAULT;
+const isClosed = d => { const wd = new Date(d + 'T12:00:00').toLocaleDateString('en-ZA', { weekday: 'short' }).slice(0, 3).toLowerCase(); return (S.closed || []).some(c => c.slice(0, 3).toLowerCase() === wd); };
+function nextOpenDay() { let d = addDays(TODAY(), 1); for (let i = 0; i < 7 && isClosed(d) && !remList(d).length; i++) d = addDays(d, 1); return d; }
+/* SA numbers: 082 123 4567 -> 27821234567; numbers typed with +country code keep it */
+function waNum(v) {
+  let d = String(v == null ? '' : v).replace(/\.0+$/, '').trim(); const plus = /^\+/.test(d) || /^00/.test(d);
+  d = d.replace(/\D/g, '').replace(/^00/, '');
+  if (plus) return d.length >= 8 ? d : '';
+  if (/^0\d{9}$/.test(d)) return '27' + d.slice(1);
+  if (/^[1-9]\d{8}$/.test(d)) return '27' + d;
+  if (/^27\d{9}$/.test(d)) return d;
+  return '';
+}
+/* one line per client for the day: earliest booking time, all her services */
+function remList(d) {
+  const by = new Map();
+  for (const r of dayRows(d)) {
+    if (r.kind !== 'svc' || isBulkSale(r) || !(r.client || '').trim() || norm(r.client) === 'walk-in') continue;
+    const c = clientById(r.clientId) || clientByName(r.client), key = c ? c.id : 'N:' + norm(r.client);
+    const o = by.get(key) || { key, c, name: c ? fullName(c) : r.client, first: c ? c.name : String(r.client).split(/\s+/)[0], time: r.time, codes: [] };
+    if (r.time && (!o.time || r.time < o.time)) o.time = r.time;
+    o.codes.push(...r.codes); by.set(key, o);
+  }
+  return [...by.values()].sort((a, b) => String(a.time).localeCompare(String(b.time)));
+}
+const remSent = d => (ls.get(K_REM, {})[d] || {});
+function remMark(d, key, on) {
+  const all = ls.get(K_REM, {}), cut = addDays(TODAY(), -14);
+  for (const k of Object.keys(all)) if (k < cut) delete all[k];
+  all[d] = all[d] || {}; if (on) all[d][key] = 1; else delete all[d][key];
+  ls.set(K_REM, all);
+}
+function remMsg(o, d) {
+  const when = d === addDays(TODAY(), 1) ? 'tomorrow (' + dlong(d) + ')' : d === TODAY() ? 'today' : 'on ' + dlong(d);
+  return remText().replace(/\{name\}/g, o.first || '').replace(/\{day\}/g, when).replace(/\{time\}/g, o.time || '').replace(/\{salon\}/g, S.salon || 'the salon');
+}
+function remNudge() {
+  const el = $('remNudge'); if (!el) return;
+  const d = nextOpenDay(), l = remList(d), sent = remSent(d), todo = l.filter(o => !sent[o.key] && o.c && waNum(o.c.phone)).length;
+  el.hidden = day !== TODAY() || !todo;
+  el.innerHTML = todo ? `&#128172; <b>${todo}</b> reminder${todo === 1 ? '' : 's'} to send for ${d === addDays(TODAY(), 1) ? 'tomorrow' : esc(dlong(d))}. Tap to send.` : '';
+}
+function openRem(d) { remDay = d || nextOpenDay(); renderRem(); $('remPanel').hidden = false; }
+function renderRem() {
+  const d = remDay, l = remList(d), sent = remSent(d);
+  const todo = l.filter(o => !sent[o.key] && o.c && waNum(o.c.phone)).length, noNum = l.filter(o => !(o.c && waNum(o.c.phone))).length;
+  const rows = l.map(o => {
+    const n = o.c && waNum(o.c.phone), done = !!sent[o.key];
+    const btn = n ? `<a class="wa${done ? ' again' : ''}" href="https://wa.me/${n}?text=${encodeURIComponent(remMsg(o, d))}" target="_blank" rel="noopener" data-rsend="${esc(o.key)}">${done ? '✓ Sent' : 'WhatsApp'}</a>`
+      : o.c ? `<button type="button" class="btn ghost sm" data-rfix="${esc(o.c.id)}">Add number</button>` : '<span class="note">Not in clients</span>';
+    return `<li class="${done ? 'sent' : ''}"><span class="t">${esc(o.time)}</span><span class="nm"><b>${esc(o.name)}</b><span class="note">${esc(o.codes.join(' + '))}${n ? '' : ' · no phone number'}${done ? ' · <button type="button" class="linkish" data-runmark="' + esc(o.key) + '"><u>untick</u></button>' : ''}</span></span>${btn}</li>`;
+  }).join('');
+  const sample = l[0] ? remMsg(l[0], d) : remMsg({ first: 'Anke', time: '10:00' }, d);
+  $('remCard').innerHTML = `<div class="shead"><h3>&#128172; Reminders</h3><button type="button" class="x" data-rclose="1" aria-label="Close">&times;</button></div>
+    <div class="rhead"><button type="button" class="btn ghost sm" data-rday="-1" aria-label="Day before">&lsaquo;</button><b>${esc(d === addDays(TODAY(), 1) ? 'Tomorrow · ' : '')}${esc(dlong(d))}</b><button type="button" class="btn ghost sm" data-rday="1" aria-label="Day after">&rsaquo;</button></div>
+    ${l.length ? `<p class="rcount">${todo ? `<b>${todo}</b> to send` : l.length > noNum ? 'All sent ✓' : 'Nothing to send'}${noNum ? ` · ${noNum} without a number` : ''}</p><ul class="rlist">${rows}</ul>
+    <p class="note" style="margin-top:10px">Tap WhatsApp, check the message and tap send, then come back for the next one. The ticks stay on this phone.</p>`
+      : `<p class="note">No bookings on this day, so no reminders to send.</p>`}
+    <details style="margin-top:14px"><summary class="note" style="cursor:pointer">See or change the message</summary>
+      <p class="note" style="margin-top:8px">How it will look:</p><div class="vn" style="white-space:pre-wrap;border:1px solid var(--line);border-radius:10px;padding:10px;margin:6px 0 12px">${esc(sample)}</div>
+      <label for="remTxt">Message (keep {name}, {day}, {time} and {salon}: the app fills them in)</label><textarea id="remTxt" class="ta" rows="9">${esc(remText())}</textarea>
+      <div class="nrow" style="margin-top:8px"><button type="button" class="btn" data-rsave="1">Save message</button><button type="button" class="linkish" data-rreset="1"><u>Back to the standard message</u></button></div></details>`;
+}
+$('remBtn').onclick = () => openRem(day === TODAY() ? '' : day);
+$('remNudge').onclick = () => openRem('');
+$('remPanel').onclick = e => {
+  const t = e.target;
+  if (t === $('remPanel') || t.closest('[data-rclose]')) { $('remPanel').hidden = true; render(); return; }
+  const dd = t.closest('[data-rday]'); if (dd) { remDay = addDays(remDay, +dd.dataset.rday); renderRem(); return; }
+  const sd = t.closest('[data-rsend]'); if (sd) { remMark(remDay, sd.dataset.rsend, true); setTimeout(renderRem, 300); return; }
+  const um = t.closest('[data-runmark]'); if (um) { remMark(remDay, um.dataset.runmark, false); renderRem(); return; }
+  const fx = t.closest('[data-rfix]'); if (fx) { $('remPanel').hidden = true; openClient(fx.dataset.rfix, ''); return; }
+  if (t.closest('[data-rsave]')) { const v = $('remTxt').value.trim(); ls.set(K_REMTXT, v && v !== REM_DEFAULT ? v : ''); renderRem(); toast('Reminder message saved on this phone'); return; }
+  if (t.closest('[data-rreset]')) { ls.del(K_REMTXT); renderRem(); toast('Back to the standard message'); return; }
 };
 
 /* ---------- invoices: a one-page PDF made on the phone, shared to WhatsApp ---------- */
