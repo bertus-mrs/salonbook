@@ -1351,6 +1351,8 @@ function invoicePDF(rec, lines) {
   y += 5.5 * MM; T(M, y, rec.client, 'Q', 700, 12, INK);
   const cl = rec.clientId && clientById(rec.clientId);
   if (cl && cl.phone) { y += 5 * MM; T(M, y, fmtPhone(cl.phone), 'Q', 500, 9, GREY); }
+  const addr = cl && cl.address ? String(cl.address).split(/\n/).map(x => x.trim()).filter(Boolean).slice(0, 5) : [];
+  if (addr.length) { y += 6.5 * MM; T(M, y, 'DELIVER TO', 'Q', 500, 7, LAV); for (const a of addr) { y += 4.6 * MM; T(M, y, a, 'Q', 500, 9, INK); } }
   y += 12 * MM;
 
   /* sections */
@@ -1548,7 +1550,8 @@ const invsOn = lines => [...new Set((S.invoices || []).filter(i => lines.some(x 
 function bulkForm(c) {
   return `<div class="bform"><label for="bName">Salon / business name</label><input id="bName" value="${esc(c.name)}" autocomplete="off" placeholder="e.g. Glam Studio">
     <label for="bPhone">Phone number</label><input id="bPhone" value="${esc(c.phone)}" inputmode="tel" autocomplete="off" placeholder="e.g. 082 123 4567">
-    <label for="bNotes">Notes (contact person, address, delivery)</label><textarea id="bNotes" class="ta" rows="3">${esc(c.notes)}</textarea></div>`;
+    <label for="bAddr">Delivery address (printed on every invoice for the courier)</label><textarea id="bAddr" class="ta" rows="3" placeholder="e.g. Shop 4, Main Road Centre&#10;12 Main Road, Fochville&#10;2515">${esc(c.address || '')}</textarea>
+    <label for="bNotes">Notes (contact person, delivery times)</label><textarea id="bNotes" class="ta" rows="3">${esc(c.notes)}</textarea></div>`;
 }
 function orderHtml(o) {
   const invs = invsOn(o.lines), done = invoicedIds(), open = bulkOpen === o.k;
@@ -1570,17 +1573,17 @@ function renderBulk() {
     renderIconForm(); return;
   }
   const os = bulkOrders(c), tot = os.reduce((a, o) => a + o.tot, 0), owe = os.reduce((a, o) => a + o.owe, 0);
-  $('bDetail').innerHTML = `<div class="chead"><div><h2>${esc(fullName(c))}</h2><p class="note">${c.phone ? `<a href="tel:${esc(fmtPhone(c.phone).replace(/\s/g, ''))}">${esc(fmtPhone(c.phone))}</a> · ` : ''}bulk customer since ${esc(dshort(c.created || TODAY()))}</p></div><button type="button" class="btn" id="bSellBtn">+ New order</button></div>
+  $('bDetail').innerHTML = `<div class="chead"><div><h2>${esc(fullName(c))}</h2><p class="note">${c.phone ? `<a href="tel:${esc(fmtPhone(c.phone).replace(/\s/g, ''))}">${esc(fmtPhone(c.phone))}</a> · ` : ''}bulk customer since ${esc(dshort(c.created || TODAY()))}</p>${c.address ? `<p class="note" style="white-space:pre-line;margin-top:4px">🚚 ${esc(c.address)}</p>` : ''}</div><button type="button" class="btn" id="bSellBtn">+ New order</button></div>
     ${c.notes ? `<div class="cnote">${esc(c.notes)}</div>` : ''}
     <div class="stats"><div><small>Orders</small><b>${os.length}</b></div><div><small>Total bought</small><b>${M(tot)}</b></div><div><small>Still owes</small><b${owe > 0 ? ' style="color:var(--berry)"' : ''}>${M(owe)}</b></div></div>
-    <details${c.phone ? '' : ' open'}><summary class="note" style="cursor:pointer">${c.phone ? 'Edit details' : 'Add phone number'}</summary>${bulkForm(c)}<button type="button" class="btn" id="bSave" style="margin-top:10px">Save</button></details>
+    <details${c.phone && c.address ? '' : ' open'}><summary class="note" style="cursor:pointer">${c.phone && c.address ? 'Edit details' : 'Add ' + [!c.phone && 'phone number', !c.address && 'delivery address'].filter(Boolean).join(' and ')}</summary>${bulkForm(c)}<button type="button" class="btn" id="bSave" style="margin-top:10px">Save</button></details>
     <h3 style="margin:18px 0 4px">Orders</h3>
     ${os.map(orderHtml).join('') || '<p class="note">No orders yet. Tap + New order to ring up the first one.</p>'}`;
 }
 function readBulkForm() {
   const name = $('bName').value.trim().replace(/\s+/g, ' ');
   if (!name) { toast('Type the salon name'); return null; }
-  return { name, surname: '', phone: $('bPhone').value.trim(), birthday: '', notes: $('bNotes').value.trim() };
+  return { name, surname: '', phone: $('bPhone').value.trim(), birthday: '', notes: $('bNotes').value.trim(), address: $('bAddr').value.trim().split(/\n/).map(x => x.trim()).filter(Boolean).join('\n') };
 }
 $('bNew').onclick = () => { endBulkSale(); bulkSel = 'NEW'; render(); showDetail('bDetail'); const n = $('bName'); if (n) n.focus(); };
 $('bList').onclick = e => { const b = e.target.closest('[data-bid]'); if (!b) return; endBulkSale(); bulkSel = b.dataset.bid; bulkOpen = ''; render(); showDetail('bDetail'); };
