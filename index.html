@@ -511,7 +511,10 @@ const dshort = s => new Date(s + 'T12:00:00').toLocaleDateString('en-ZA', { week
 const newId = () => 'A' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 let pin = ls.get(K_PIN, '');
-let S = ls.get(K_CACHE, null);
+/* times: always HH:MM ("7:00" from the sheet becomes "07:00") so the day book sorts in time order */
+const normT = t => { const m = String(t == null ? '' : t).trim().match(/^(\d{1,2}):(\d{2})/); return m ? m[1].padStart(2, '0') + ':' + m[2] : String(t == null ? '' : t); };
+const normS = d => { if (d && d.sales) for (const r of d.sales) r.time = normT(r.time); return d; };
+let S = normS(ls.get(K_CACHE, null));
 if (S && !S.clients) S.clients = [];
 let outbox = ls.get(K_OUT, []);
 let day = TODAY(), view = 'day', lastNew = '';
@@ -572,7 +575,7 @@ async function load(showErrIn) {
     const r = await api('all');
     busy = false;
     if (!r.ok) { if (r.error === 'Wrong PIN') signOut('That PIN is not right.'); else if (showErrIn) $(showErrIn).textContent = r.error; status(); return false; }
-    S = r.data; ls.set(K_CACHE, S); lastErr = ''; status(); render(); return true;
+    S = normS(r.data); ls.set(K_CACHE, S); lastErr = ''; status(); render(); return true;
   } catch (e) {
     busy = false; status();
     if (showErrIn) $(showErrIn).textContent = e.message === 'setup' ? 'The API link is not set in index.html yet.' : 'Could not reach the sheet. Check the internet and try again.';
@@ -647,7 +650,7 @@ function moneyIn(test) {
   return ev;
 }
 const parseCodes = s => s.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
-const dayRows = d => S.sales.filter(x => x.date === d).sort((a, b) => String(a.time).localeCompare(String(b.time)));
+const dayRows = d => S.sales.filter(x => x.date === d).sort((a, b) => normT(a.time).localeCompare(normT(b.time)));
 function totals(rows, ev) {
   const t = { all: 0, svc: 0, prod: 0, icon: 0, clients: new Set(), L: { Salon: { all: 0, cost: 0 }, Icon: { all: 0, cost: 0 } } };
   for (const p of S.pays) { t[p] = 0; t.L.Salon[p] = 0; t.L.Icon[p] = 0; }
