@@ -322,6 +322,8 @@ nav button.money{margin-left:auto}
 .cback{display:none}
 @media(max-width:860px){.cl.open #cDetail{order:-1}.cl.open .cback{display:inline-flex}}
 .cdet summary.miss{color:var(--berry);font-weight:600;font-size:14px;margin:4px 0}
+.brandby{text-align:center;font-size:12px;letter-spacing:.08em;color:var(--mut);margin:28px 0 24px}
+.brandby i{font-family:Georgia,"Times New Roman",serif;font-style:italic;font-size:15px;color:#B08D57;letter-spacing:0}
 </style>
 </head>
 <body>
@@ -332,6 +334,7 @@ nav button.money{margin-left:auto}
     <label for="pin">Salon PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="current-password">
     <button class="btn" style="width:100%;margin-top:14px" id="gateBtn">Open the book</button>
     <p class="err" id="gateErr" role="alert"></p>
+    <p class="brandby" style="margin:6px 0 0">Salon Book · by Bosman <i>&amp;</i> Co.</p>
   </form>
 </div>
 <header>
@@ -503,6 +506,7 @@ nav button.money{margin-left:auto}
 </section>
 <div class="panel" id="remPanel" hidden><div class="card" id="remCard"></div></div>
 <div class="panel" id="invPanel" hidden><div class="card" id="invCard"></div></div>
+<footer class="brandby">Salon Book · by Bosman <i>&amp;</i> Co.</footer>
 </main>
 <div class="toast" id="toast" hidden><span id="toastMsg"></span><button id="undo">Undo</button></div>
 <script>
@@ -1429,6 +1433,7 @@ function invoicePDF(rec, lines) {
     c.fillStyle = LAV; c.fillRect(0, 0, W, 6); c.fillRect(0, H - 4, W, 4);
     T(W / 2, H - 16 * MM, 'Thank you for visiting ' + det[0].replace(/ and /i, ' & '), 'C', 400, 11, INK, 'center');
     T(W / 2, H - 11 * MM, 'Professional salon products  ·  Icon & Pure Envy Hair Cosmetics', 'Q', 500, 8, GREY, 'center');
+    T(W / 2, H - 6.5 * MM, 'Salon Book  ·  by Bosman & Co.', 'Q', 500, 6.5, '#a39cab', 'center');
     pages.push(cv);
   };
   const contPage = () => { newPage(); T(M, 16 * MM, det[0], 'C', 700, 11, INK); T(W - M, 16 * MM, `Invoice ${rec.no} · continued`, 'Q', 500, 9, GREY, 'right'); Ln(M, 20 * MM, W - M, 20 * MM, RULE, 0.8); y = 32 * MM; };
