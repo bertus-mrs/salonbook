@@ -141,7 +141,7 @@ textarea{width:100%;min-height:160px;font:13px/1.4 ui-monospace,monospace;border
 .sbphotos{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.sbphotos .ph{position:relative}.sbphotos img{width:84px;height:110px;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block}.sbphotos .x{position:absolute;top:-8px;right:-8px;background:var(--card);border:1px solid var(--line);border-radius:50%;width:28px;height:28px;min-height:0;padding:0}
 .sbcam{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;font-size:16px;cursor:pointer;margin:4px 0 6px}
 .sbhit{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 2px;color:var(--ink);font:15px Inter,sans-serif;cursor:pointer}.sbhit small{color:var(--mut)}
-.sbit{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}.sbit small{display:block;color:var(--mut);font-size:12px}.sbit .bq{grid-area:auto}
+.sbit{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}.sbit small{display:block;color:var(--mut);font-size:12px}.sbit .bq{grid-area:auto}.sbit{grid-template-columns:minmax(0,1fr) auto}.sbq{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.sbq .lb{font-size:13px;color:var(--mut)}.sbq .lb.free{margin-left:6px;color:var(--cu);font-weight:600}
 .sbrecv{border:1px solid var(--line);border-radius:12px;padding:6px 12px 10px}.sbrecv>summary{font:600 15px Outfit,sans-serif;color:var(--berry)}.sbrecv input{margin-top:6px}
 .shopbar{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin:0 0 10px}
 #iconForm.stkmode .quick,#iconForm.stkmode #iBar,#iconForm.stkmode .star{display:none!important}
@@ -1942,9 +1942,10 @@ function renderSbForm() {
   $('sbPhotos').innerHTML = sbPhotos.map((p, i) => `<div class="ph"><img src="${p}" alt="Invoice page ${i + 1}"><button type="button" class="x" data-sbpx="${i}" aria-label="Take page ${i + 1} off">×</button></div>`).join('');
   $('sbCamT').textContent = sbPhotos.length ? 'Add another page' : 'Take a photo of the invoice';
   sbItems = sbItems.filter(it => stockItem(it.line, it.code));
-  $('sbItems').innerHTML = sbItems.map((it, i) => { const p = stockItem(it.line, it.code), sh = shelfLeft(p, it.line); return `<div class="sbit"><span>${esc(p.name)}<small>${esc(it.code)} · on the shelf ${sh} → ${sh + it.qty}</small></span><span class="bq"><button type="button" data-sbm="${i}" aria-label="One less">−</button><b>${it.qty}</b><button type="button" data-sbp="${i}" aria-label="One more">+</button></span><button type="button" class="x" data-sbx="${i}" aria-label="Take ${esc(p.name)} off">×</button></div>`; }).join('');
-  const n = sbItems.reduce((a, it) => a + it.qty, 0);
-  $('sbItemsSum').textContent = n ? `Products that came in: ${n} item${n > 1 ? 's' : ''} going onto the shelf` : 'Products that came in (search, tap, set how many)';
+  $('sbItems').innerHTML = sbItems.map((it, i) => { const p = stockItem(it.line, it.code), sh = shelfLeft(p, it.line); return `<div class="sbit"><span>${esc(p.name)}<small>${esc(it.code)} · on the shelf ${sh} → ${sh + it.qty + (it.free || 0)}</small></span><button type="button" class="x" data-sbx="${i}" aria-label="Take ${esc(p.name)} off">×</button>
+    <div class="sbq"><span class="lb">Bought</span><span class="bq"><button type="button" data-sbm="${i}" aria-label="One less bought">−</button><b>${it.qty}</b><button type="button" data-sbp="${i}" aria-label="One more bought">+</button></span><span class="lb free">🎁 Free</span><span class="bq"><button type="button" data-sbfm="${i}" aria-label="One less free">−</button><b>${it.free || 0}</b><button type="button" data-sbfp="${i}" aria-label="One more free">+</button></span></div></div>`; }).join('');
+  const n = sbItems.reduce((a, it) => a + it.qty + (it.free || 0), 0), nf = sbItems.reduce((a, it) => a + (it.free || 0), 0);
+  $('sbItemsSum').textContent = n ? `Products that came in: ${n} item${n > 1 ? 's' : ''} going onto the shelf${nf ? ` (${nf} free)` : ''}` : 'Products that came in (search, tap, set how many)';
   const q = norm($('sbItemQ').value.trim()), words = q.split(' ').filter(Boolean);
   const hitOf = p => { if (!act(p)) return false; const hay = norm(p.name + ' ' + p.code + ' ' + (p.category || '') + ' ' + (p.supplier || '') + ' ' + (p.brand || '') + ' ' + (p.range || '')); return words.every(w => hay.includes(w)); };
   const hits = [...S.products.filter(hitOf).map(p => ({ p, line: 'Salon' })), ...(S.icon || []).filter(hitOf).map(p => ({ p, line: 'Icon' }))].slice(0, 12);
@@ -1960,12 +1961,15 @@ function renderBills() {
   renderSbForm();
   const owing = bills.filter(b => !b.paidBy), ow = k => owing.filter(b => !k || b.account === k).reduce((a, b) => a + b.total, 0);
   $('sbOwe').innerHTML = owing.length ? `<div class="sbowe">Owed to suppliers: <b>${R(ow())}</b> on ${owing.length} invoice${owing.length > 1 ? 's' : ''} (salon ${R(ow('Salon'))}, Icon ${R(ow('Icon'))})</div>` : '<p class="note">Nothing owed to suppliers.</p>';
+  const mNow = TODAY().slice(0, 7), unitCost = it => { const p = stockItem(it.line, it.code) || {}; return (+p.cost || 0) * (it.line === 'Icon' ? ICON_BUY : 1); };
+  const freeIt = bills.filter(b => b.date.startsWith(mNow)).flatMap(b => (b.items || []).filter(it => +it.free > 0)), freeN = freeIt.reduce((a, it) => a + +it.free, 0), freeV = freeIt.reduce((a, it) => a + +it.free * unitCost(it), 0);
+  if (freeN) $('sbOwe').innerHTML += `<div class="sbowe">🎁 Free stock received this month: <b>${freeN}</b> item${freeN > 1 ? 's' : ''}${freeV ? `, worth ${R(freeV)} at her cost` : ''}</div>`;
   chips('sbFilter', ['This month', 'Not paid', 'All'], 'sbFilter');
   const m = TODAY().slice(0, 7), list = bills.filter(b => form.sbFilter === 'All' ? true : form.sbFilter === 'Not paid' ? !b.paidBy : b.date.startsWith(m)).sort((a, b) => b.date.localeCompare(a.date));
   $('sbList').innerHTML = list.map(b => {
-    const n = (b.items || []).reduce((a, it) => a + (+it.qty || 0), 0), open = sbOpen === b.id;
+    const n = (b.items || []).reduce((a, it) => a + (+it.qty || 0) + (+it.free || 0), 0), nf = (b.items || []).reduce((a, it) => a + (+it.free || 0), 0), open = sbOpen === b.id;
     return `<div class="ord" data-sb="${esc(b.id)}"><div class="oh"><span><b>${esc(b.supplier)}</b> <span class="note">${b.invNo ? 'inv ' + esc(b.invNo) + ' · ' : ''}${esc(dshort(b.date))}</span></span><b>${R(b.total)}</b></div>
-      <div class="note" style="margin-top:4px"><span class="acc ${b.account}">${b.account}</span> ${esc(b.cat || '')}${n ? ` · ${n} item${n > 1 ? 's' : ''} onto the shelf` : ''}</div>
+      <div class="note" style="margin-top:4px"><span class="acc ${b.account}">${b.account}</span> ${esc(b.cat || '')}${n ? ` · ${n} item${n > 1 ? 's' : ''} onto the shelf${nf ? ` (🎁 ${nf} free)` : ''}` : ''}</div>${(b.items || []).length ? `<ul class="ol">${b.items.map(it => { const p = stockItem(it.line, it.code) || {}; return `<li><span>${esc(p.name || it.code)}</span><span class="note">${+it.qty || 0}${+it.free ? ' + 🎁 ' + it.free + ' free' : ''}</span></li>`; }).join('')}</ul>` : ''}
       <div class="oa">${b.paidBy ? `<span class="note">Paid ${esc(b.paidBy)}${b.paidDate ? ' on ' + esc(dshort(b.paidDate)) : ''}</span>` : '<span class="stp booked">not paid</span>'}${b.photos || b.pending ? `<button type="button" class="btn ghost sm" data-sbph="1">📷 Photo${b.photos > 1 ? 's (' + b.photos + ')' : ''}</button>` : '<span class="note">no photo</span>'}${b.paidBy ? `<button type="button" class="linkish note" data-sbunpay="1"><u>Change to not paid</u></button>` : `<button type="button" class="btn sm" data-sbpay="1">${open ? 'Close' : 'Mark paid'}</button>`}<button type="button" class="linkish note" data-sbdel="1" style="margin-left:auto"><u>Remove</u></button></div>
       ${open && !b.paidBy ? `<div class="opay"><div class="arow"><input type="date" id="sbPayDate" value="${TODAY()}" aria-label="Date paid"></div><div class="arow">${S.pays.map(p => `<button type="button" class="btn sm" data-sbpaynow="${esc(p)}">${esc(p)}</button>`).join('')}</div></div>` : ''}</div>`;
   }).join('') || `<p class="note">${form.sbFilter === 'Not paid' ? 'No unpaid supplier invoices.' : 'No supplier invoices yet' + (form.sbFilter === 'This month' ? ' this month' : '') + '.'}</p>`;
@@ -1979,11 +1983,13 @@ $('sbCam').onchange = async e => {
 $('sbItemQ').oninput = renderSbForm;
 $('goRecv').onclick = () => { mview = 'bills'; document.querySelector('#tabs [data-v=money]').click(); scrollTo(0, 0); };
 $('sbForm').onclick = e => {
-  const t = e.target, px = t.closest('[data-sbpx]'), ad = t.closest('[data-sbadd]'), pl = t.closest('[data-sbp]'), mi = t.closest('[data-sbm]'), x = t.closest('[data-sbx]');
+  const t = e.target, px = t.closest('[data-sbpx]'), ad = t.closest('[data-sbadd]'), pl = t.closest('[data-sbp]'), mi = t.closest('[data-sbm]'), x = t.closest('[data-sbx]'), fp = t.closest('[data-sbfp]'), fm = t.closest('[data-sbfm]');
   if (px) sbPhotos.splice(+px.dataset.sbpx, 1);
-  else if (ad) { const line = ad.dataset.sbl === 'Icon' ? 'Icon' : 'Salon', ex = sbItems.find(it => it.code === ad.dataset.sbadd && it.line === line); if (ex) ex.qty++; else sbItems.push({ code: ad.dataset.sbadd, line, qty: 1 }); $('sbItemQ').value = ''; }
+  else if (ad) { const line = ad.dataset.sbl === 'Icon' ? 'Icon' : 'Salon', ex = sbItems.find(it => it.code === ad.dataset.sbadd && it.line === line); if (ex) ex.qty++; else sbItems.push({ code: ad.dataset.sbadd, line, qty: 1, free: 0 }); $('sbItemQ').value = ''; }
   else if (pl) sbItems[+pl.dataset.sbp].qty++;
-  else if (mi) { const i = +mi.dataset.sbm; if (--sbItems[i].qty < 1) sbItems.splice(i, 1); }
+  else if (mi) { const it = sbItems[+mi.dataset.sbm]; if (it.qty > 0) it.qty--; }
+  else if (fp) { const it = sbItems[+fp.dataset.sbfp]; it.free = (it.free || 0) + 1; }
+  else if (fm) { const it = sbItems[+fm.dataset.sbfm]; if ((it.free || 0) > 0) it.free--; }
   else if (x) sbItems.splice(+x.dataset.sbx, 1);
   else return;
   renderSbForm();
@@ -1994,10 +2000,10 @@ $('sbForm').onsubmit = e => {
   if (!sup || !(tot > 0)) { toast('Type the supplier and the invoice total'); return; }
   if (!sbPhotos.length && !sbNoPhotoOk) { sbNoPhotoOk = true; toast('No photo yet. Take one, or tap Save again to save without a photo'); return; }
   const paid = form.sbPay !== NP;
-  const b = { id: newId(), date: $('sbDate').value || TODAY(), supplier: sup, invNo: $('sbNo').value.trim(), total: tot, account: form.sbAcc === 'Icon' ? 'Icon' : 'Salon', cat: form.sbCat, paidBy: paid ? form.sbPay : '', paidDate: paid ? TODAY() : '', items: sbItems.map(it => ({ code: it.code, line: it.line, qty: it.qty })), photos: sbPhotos.length, pending: sbPhotos.length > 0, links: [], notes: '' };
+  const b = { id: newId(), date: $('sbDate').value || TODAY(), supplier: sup, invNo: $('sbNo').value.trim(), total: tot, account: form.sbAcc === 'Icon' ? 'Icon' : 'Salon', cat: form.sbCat, paidBy: paid ? form.sbPay : '', paidDate: paid ? TODAY() : '', items: sbItems.filter(it => it.qty + (it.free || 0) > 0).map(it => Object.assign({ code: it.code, line: it.line, qty: it.qty }, it.free ? { free: it.free } : {})), photos: sbPhotos.length, pending: sbPhotos.length > 0, links: [], notes: '' };
   S.bills = S.bills || []; S.bills.push(b);
   queue('addBill', Object.assign({}, b, { photos: sbPhotos.map(d => ({ data: d.slice(d.indexOf(',') + 1), mime: 'image/jpeg' })) }));
-  for (const it of b.items) { const p = stockItem(it.line, it.code); p.start = (p.start || 0) + it.qty; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: it.qty, add: true }); }
+  for (const it of b.items) { const p = stockItem(it.line, it.code), q = it.qty + (it.free || 0); p.start = (p.start || 0) + q; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: q, add: true }); }
   sbPhotos = []; sbItems = []; sbNoPhotoOk = false; $('sbSup').value = ''; $('sbNo').value = ''; $('sbTot').value = ''; $('sbItemQ').value = ''; $('sbDate').value = TODAY(); form.sbPay = NP; $('sbItemsBox').open = true;
   form.sbFilter = 'This month'; render();
   toast(`${sup} invoice saved, ${R(tot)}${paid ? ' paid ' + b.paidBy : ', not paid yet'}${b.items.length ? ', shelf count updated' : ''}`, () => removeBill(b.id, true));
@@ -2005,11 +2011,11 @@ $('sbForm').onsubmit = e => {
 function removeBill(id, quiet) {
   const b = (S.bills || []).find(x => x.id === id); if (!b) return;
   S.bills = S.bills.filter(x => x.id !== id); queue('delBill', { id });
-  for (const it of b.items || []) { const p = stockItem(it.line, it.code); if (p) { p.start = (p.start || 0) - it.qty; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: -it.qty, add: true }); } }
+  for (const it of b.items || []) { const p = stockItem(it.line, it.code), q = (+it.qty || 0) + (+it.free || 0); if (p) { p.start = (p.start || 0) - q; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: -q, add: true }); } }
   render();
   if (!quiet) toast(`${b.supplier} invoice removed${(b.items || []).length ? ', shelf count put back' : ''}`, () => {
     S.bills.push(b); queue('undelBill', { id });
-    for (const it of b.items || []) { const p = stockItem(it.line, it.code); if (p) { p.start = (p.start || 0) + it.qty; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: it.qty, add: true }); } }
+    for (const it of b.items || []) { const p = stockItem(it.line, it.code), q = (+it.qty || 0) + (+it.free || 0); if (p) { p.start = (p.start || 0) + q; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: q, add: true }); } }
     render();
   });
 }
