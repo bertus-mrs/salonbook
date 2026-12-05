@@ -120,6 +120,10 @@ textarea{width:100%;min-height:160px;font:13px/1.4 ui-monospace,monospace;border
 .bright{display:grid;gap:16px;min-width:0}
 #bSell:empty{display:none}
 #iconForm.bulkmode .nobulk{display:none}
+#iconForm.visitmode .novisit{display:none}
+.vbar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--blush);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:15px}.vbar small{display:block;color:var(--mut);font-size:13px}
+.vboth{display:flex;gap:10px;align-items:flex-start;background:var(--blush);border-radius:10px;padding:10px 12px;margin:10px 0 0;font-size:15px;color:var(--ink);cursor:pointer}.vboth input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--berry)}
+.addprod{width:100%;margin-bottom:4px}
 .ord{border-top:1px solid var(--line);padding:12px 0}
 .ord .oh{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
 .ord .oh b{font:600 16px Outfit,sans-serif;color:var(--berry)}
@@ -394,6 +398,7 @@ nav button.money{margin-left:auto}
       <button class="btn" style="width:100%">Add sale to the day shown in the book</button>
     </form>
     <form class="card icard" id="iconForm">
+      <div class="vbar" id="iVisit" hidden></div>
       <p class="note" id="iBank" hidden></p>
       <input id="iSearch" type="search" placeholder="Search: invigo fine, puff, jam" autocomplete="off" aria-label="Search products">
       <div class="chips grp scrollrow" id="iBrands"></div>
@@ -404,7 +409,8 @@ nav button.money{margin-left:auto}
       <div class="paysheet" id="iSheet" role="dialog" aria-label="Pay">
         <div class="shead"><h3>Pay</h3><button type="button" class="x" id="iPayClose" aria-label="Back to products">&times;</button></div>
         <div id="iBasket" class="basket"></div>
-        <label for="iClient" class="nobulk">Client (optional)</label><input id="iClient" class="nobulk" list="clientList" autocomplete="off">
+        <label for="iClient" class="nobulk novisit">Client (optional)</label><input id="iClient" class="nobulk novisit" list="clientList" autocomplete="off">
+        <label class="vboth" id="iBothL" hidden><input type="checkbox" id="iBoth" checked><span id="iBothTxt"></span></label>
         <label>Paid by</label><div class="chips" id="iPay"></div>
         <details id="iMore" class="paymore"><summary class="note" id="iMoreSum">More: deliver, wholesale price</summary>
           <div class="chips" id="iMode" hidden style="margin-top:8px"></div>
@@ -738,7 +744,7 @@ function actsHtml(r) {
   if (r.pay) pay = `<div class="arow"><span class="note">Paid by ${esc(r.pay)} when it was written in.</span><button type="button" class="linkish note" data-unpaid="1"><u>Change to not paid</u></button></div>`;
   else if (owe > 0) pay = `<h4>Take payment</h4><div class="arow"><label class="amtl" style="font-size:18px">R<input type="number" id="payAmt" min="0" step="1" inputmode="decimal" value="${owe}" aria-label="Amount paid"></label><input type="date" id="payDate" value="${TODAY()}" aria-label="Date paid"></div><div class="arow">${S.pays.map(p => `<button type="button" class="btn sm" data-paynow="${esc(p)}">${esc(p)}</button>`).join('')}</div><p class="note" style="margin:0">Still owes ${M(owe)}. For a part payment (half now, the rest at month-end) change the amount first.</p>`;
   if (ps.length) pay += `<ul class="plist">${ps.map(p => `<li><span>${esc(dshort(p.date))}: paid ${M(p.amount)} ${esc(p.pay)}</span><button type="button" class="rm" data-unpay="${esc(p.id)}" aria-label="Remove this payment">×</button></li>`).join('')}</ul>`;
-  return `<div class="acts">${pay}<h4>Move or change</h4><div class="arow"><label class="edc">Client<input id="edClient" list="clientList" autocomplete="off" value="${esc(r.client || 'Walk-in')}" aria-label="Client name"></label></div><div class="arow"><input type="date" id="edDate" value="${esc(r.date)}" aria-label="Day"><input type="time" id="edTime" value="${esc(r.time)}" aria-label="Time"><label class="amtl" style="font-size:18px">R<input type="number" id="edAmt" min="0" value="${esc(r.amount)}" aria-label="Price"></label><button type="button" class="btn ghost sm" data-save="1">Save</button></div><div class="arow"><button type="button" class="btn ghost sm" data-inv="1">Invoice (PDF)</button><button type="button" class="btn ghost sm" data-open="${esc(r.clientId || '')}" data-name="${esc(r.client || '')}">Client file</button><button type="button" class="btn ghost sm" data-del="${id}" style="color:var(--berry)">Remove line</button></div></div>`;
+  return `<div class="acts"><button type="button" class="btn addprod" data-addprod="1">🛍 Add products to this visit</button>${pay}<h4>Move or change</h4><div class="arow"><label class="edc">Client<input id="edClient" list="clientList" autocomplete="off" value="${esc(r.client || 'Walk-in')}" aria-label="Client name"></label></div><div class="arow"><input type="date" id="edDate" value="${esc(r.date)}" aria-label="Day"><input type="time" id="edTime" value="${esc(r.time)}" aria-label="Time"><label class="amtl" style="font-size:18px">R<input type="number" id="edAmt" min="0" value="${esc(r.amount)}" aria-label="Price"></label><button type="button" class="btn ghost sm" data-save="1">Save</button></div><div class="arow"><button type="button" class="btn ghost sm" data-inv="1">Invoice (PDF)</button><button type="button" class="btn ghost sm" data-open="${esc(r.clientId || '')}" data-name="${esc(r.client || '')}">Client file</button><button type="button" class="btn ghost sm" data-del="${id}" style="color:var(--berry)">Remove line</button></div></div>`;
 }
 function clientInfo() {
   const n = $('fClient').value.trim(), c = n && clientByName(n);
@@ -842,6 +848,11 @@ function renderIconForm() {
   chips('iBrands', [FAV, ...new Set((S.icon || []).filter(act).map(p => p.brand)), ...(bulkSelling ? [] : [...new Set(S.products.filter(act).map(catOf))].sort().map(c => EX + c))], 'iBrand'); chips('iPay', [...S.pays, NP], 'iPay');
   $('iMode').hidden = !hasWholesale(); if (hasWholesale()) chips('iMode', ['Retail', 'Wholesale'], 'iMode', v => v === 'Wholesale' ? 'Wholesale (trade price)' : 'Retail');
   chips('iDel', ['Collect', 'Deliver'], 'iDel', v => v === 'Deliver' ? 'Deliver (R75 under R1 500)' : 'Collect');
+  const v = visit && !bulkSelling, vo = visitOwing();
+  $('iVisit').hidden = !v;
+  $('iVisit').innerHTML = v ? `<span>🛍 Adding to <b>${esc(visit.client || 'Walk-in')}</b>'s visit<small>${esc(dshort(visit.date))} ${esc(visit.time)}${visit.kind === 'svc' ? ' · ' + esc(visit.codes.join('+')) : ''}${vo.length ? ' · owes ' + M(vo.reduce((a, x) => a + owingOf(x), 0)) : ' · paid'}</small></span><button type="button" class="btn ghost sm" id="iVisitX">Cancel</button>` : '';
+  $('iBothL').hidden = !v || !vo.length;
+  if (v && vo.length) { const o = vo.reduce((a, x) => a + owingOf(x), 0), one = vo.length === 1 && vo[0].kind === 'svc'; $('iBothTxt').innerHTML = `<span>Pay ${one ? 'the booking (' + esc(vo[0].codes.join('+')) + ')' : 'what is still owing on this visit'} in the same payment: <b>${R(o)}</b></span>`; }
   iconList(); renderBasket();
 }
 function renderShop() {
@@ -1046,6 +1057,7 @@ $('dayPage').onclick = e => {
   if (t.closest('[data-unpaid]') && r) { const old = r.pay; r.pay = ''; queue('updateSale', { id: r.id, f: { PaidBy: '' } }); render(); toast('Marked as not paid', () => { r.pay = old; queue('updateSale', { id: r.id, f: { PaidBy: old } }); }); return; }
   if (t.closest('[data-save]') && r) { saveEdit(r); return; }
   if (t.closest('[data-inv]') && r) { openInvoice(r); return; }
+  if (t.closest('[data-addprod]') && r) { startVisit(r); return; }
   const b = t.closest('[data-del]'); if (b) { openRow = ''; removeSale(b.dataset.del); }
 };
 function takePayment(r, method) {
@@ -1108,7 +1120,7 @@ function addQuick() {
 $('qAdd').onclick = addQuick;
 for (const id of ['qName', 'qPrice']) $(id).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addQuick(); } };
 /* ---------- Icon basket: tap products in, pay once, Done or Done + Invoice ---------- */
-let basket = [];
+let basket = [], visit = null, visitSaved = null;
 const icMode = () => form.iMode === 'Wholesale' ? 'Wholesale' : 'Retail';
 /* her pricing rules: wholesale (other salons) pays Icon trade; Living Proof sells at trade to everybody */
 const hasWholesale = () => (S.icon || []).some(p => +p.wholesale > 0 || +p.cost > 0);
@@ -1154,13 +1166,13 @@ function closePay() { $('iSheet').classList.remove('open'); $('iPayBg').hidden =
 $('iBar').onclick = openPay; $('iPayClose').onclick = closePay; $('iPayBg').onclick = closePay;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('iSheet').classList.contains('open')) closePay(); });
 function basketTotals() {
-  const sub = basketSub(), fee = delFee(), n = basket.reduce((a, b) => a + b.qty, 0);
-  $('iTot').textContent = R(sub + fee);
+  const sub = basketSub(), fee = delFee(), n = basket.reduce((a, b) => a + b.qty, 0), vo = bothOwe();
+  $('iTot').textContent = R(sub + fee + vo);
   const del = !delivered() || !n ? '' : fee ? ` + ${R(fee)} delivery (free from ${R(DEL_FREE)})` : ' · free delivery';
-  $('iDesc').textContent = n ? `${n} item${n > 1 ? 's' : ''}${icMode() === 'Wholesale' ? ' · wholesale' : ''}${del}` : 'Tap products above to add them';
+  $('iDesc').textContent = n ? `${n} item${n > 1 ? 's' : ''}${icMode() === 'Wholesale' ? ' · wholesale' : ''}${del}${vo ? ' + ' + R(vo) + ' booking' : ''}` : 'Tap products above to add them';
   $('iDone').disabled = $('iDoneInv').disabled = !basket.length;
   $('iBar').hidden = !n; if (!n) closePay();
-  $('iBar').innerHTML = n ? `<span>🧺 ${n} item${n > 1 ? 's' : ''}</span><span>${R(sub + fee)} · Pay ›</span>` : '';
+  $('iBar').innerHTML = n ? `<span>🧺 ${n} item${n > 1 ? 's' : ''}${vo ? ' + booking' : ''}</span><span>${R(sub + fee + vo)} · Pay ›</span>` : '';
   $('iMoreSum').textContent = 'More: ' + ([icMode() === 'Wholesale' && 'wholesale prices', delivered() && 'deliver'].filter(Boolean).join(', ') || 'deliver, wholesale price');
 }
 const bItem = b => b.line === 'Salon' ? (isQuick(b.code) ? { name: b.code.slice(2) } : prodBy(b.code)) : iconBy(b.code);
@@ -1194,25 +1206,48 @@ $('iBasket').oninput = e => {
 };
 function finishBasket(withInv) {
   if (!basket.length) { $('iDesc').textContent = 'Add a product first'; return; }
-  const bc = bulkSelling && clientById(bulkSel);
-  const name = bc ? fullName(bc) : $('iClient').value.trim() || 'Walk-in', cid = bc ? bc.id : resolveClient(name), pay = form.iPay === NP ? '' : form.iPay;
-  const sday = bc ? (bulkDate || TODAY()) : day, tm = bc ? nowTime() : day === TODAY() ? nowTime() : '12:00', wholesale = icMode() === 'Wholesale';
+  const bc = bulkSelling && clientById(bulkSel), vr = !bc && visit, vOwe = vr && $('iBoth').checked ? visitOwing() : [];
+  const name = bc ? fullName(bc) : vr ? (vr.client || 'Walk-in') : $('iClient').value.trim() || 'Walk-in', cid = bc ? bc.id : vr ? (vr.clientId || '') : resolveClient(name), pay = form.iPay === NP ? '' : form.iPay;
+  const sday = bc ? (bulkDate || TODAY()) : vr ? vr.date : day, tm = bc ? nowTime() : vr ? vr.time : day === TODAY() ? nowTime() : '12:00', wholesale = icMode() === 'Wholesale';
   const note = [wholesale && 'Wholesale', delivered() && 'Delivered'].filter(Boolean).join(' · '), fee = delFee();
   const made = basket.map(b => ({ id: newId(), kind: 'prod', line: b.line === 'Salon' ? 'Salon' : 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: [b.code], qty: b.qty, amount: Math.round(b.unit * b.qty * 100) / 100, pay, notes: [b.line === 'Salon' ? '' : note, b.promo].filter(Boolean).join(' · ') }));
   if (fee) made.push({ id: newId(), kind: 'prod', line: 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: ['DELIVERY'], qty: 1, amount: fee, pay, notes: 'Delivery fee' });
   made.forEach(addSale);
-  const tot = made.reduce((a, x) => a + x.amount, 0), ids = new Set(made.map(x => x.id));
+  /* booking paid in the same go: what is still owing on the visit gets a payment with the same method */
+  const vpaid = pay ? vOwe.map(x => ({ id: newId(), saleId: x.id, date: TODAY(), amount: owingOf(x), pay })).filter(p => p.amount > 0) : [];
+  if (vpaid.length) { S.payments = S.payments || []; vpaid.forEach(p => { S.payments.push(p); queue('addPayment', p); }); }
+  const tot = made.reduce((a, x) => a + x.amount, 0), ids = new Set(made.map(x => x.id)), vtot = vpaid.reduce((a, p) => a + p.amount, 0);
   basket = []; $('iClient').value = ''; form.iDel = 'Collect'; closePay();
   if (bc) { endBulkSale(); bulkOpen = made[0].date + '|' + made[0].time; }
-  render();
+  if (vr) { endVisit(); day = vr.date; lastNew = made[0].id; document.querySelector('#tabs [data-v=day]').click(); }
+  else render();
   if (withInv) {
     const done = invoicedIds(), extra = norm(name) === 'walk-in' ? [] : sameVisit(made[0]).filter(x => !ids.has(x.id) && !done.has(x.id));
     makeInvoice([...extra, ...made], made[0], true);
   } else {
-    toast(`Sale: ${made.length} line${made.length > 1 ? 's' : ''}, ${R(tot)}${pay ? ' ' + pay : ', not paid yet'}`, () => { S.sales = S.sales.filter(x => !ids.has(x.id)); made.forEach(x => queue('delSale', { id: x.id })); render(); });
+    const msg = vr ? `Added to ${name}'s visit: ${R(tot)}${vtot ? ` + booking ${R(vtot)} = ${R(tot + vtot)} paid ${pay}` : pay ? ' paid ' + pay : ', not paid yet'}`
+      : `Sale: ${made.length} line${made.length > 1 ? 's' : ''}, ${R(tot)}${pay ? ' ' + pay : ', not paid yet'}`;
+    toast(msg, () => { S.sales = S.sales.filter(x => !ids.has(x.id)); made.forEach(x => queue('delSale', { id: x.id })); vpaid.forEach(p => removePayment(p.id, true)); render(); });
   }
 }
 $('iconForm').onsubmit = e => { e.preventDefault(); finishBasket(false); };
+/* ---------- add products to an existing booking (clients add things just before they leave) ---------- */
+const visitOwing = () => visit ? sameVisit(visit).filter(x => !isBulkSale(x) && owingOf(x) > 0) : [];
+const bothOwe = () => visit && !bulkSelling && $('iBoth').checked ? visitOwing().reduce((a, x) => a + owingOf(x), 0) : 0;
+function startVisit(r) {
+  endBulkSale(); endVisit();
+  visit = r; visitSaved = { basket, iMode: form.iMode, iPay: form.iPay, iDel: form.iDel, client: $('iClient').value };
+  basket = []; form.iMode = 'Retail'; form.iPay = ''; form.iDel = 'Collect'; $('iBoth').checked = true; iconQ = ''; $('iSearch').value = '';
+  $('iconForm').classList.add('visitmode');
+  document.querySelector('#tabs [data-v=shop]').click(); scrollTo(0, 0);
+}
+function endVisit() {
+  if (!visit) return;
+  visit = null; $('iconForm').classList.remove('visitmode');
+  if (visitSaved) { basket = visitSaved.basket; form.iMode = visitSaved.iMode; form.iPay = visitSaved.iPay; form.iDel = visitSaved.iDel; $('iClient').value = visitSaved.client; visitSaved = null; }
+}
+$('iVisit').onclick = e => { if (!e.target.closest('#iVisitX')) return; const d = visit.date; endVisit(); closePay(); day = d; document.querySelector('#tabs [data-v=day]').click(); };
+$('iBoth').onchange = basketTotals;
 $('iDoneInv').onclick = () => finishBasket(true);
 $('plSearch').oninput = e => { plQ = e.target.value; renderPrices(); };
 $('expForm').onsubmit = e => {
@@ -1635,6 +1670,7 @@ const iconHome = { parent: $('iconForm').parentNode, next: $('iconForm').nextEle
 const showDetail = id => { const el = $(id); if (innerWidth < 860 && el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth' }); };
 function startBulkSale() {
   if (bulkSelling) return;
+  endVisit();
   bulkSelling = true; bulkDate = TODAY(); bulkOpen = '';
   bulkSaved = { basket, iMode: form.iMode, iPay: form.iPay, iDel: form.iDel, client: $('iClient').value };
   basket = []; form.iMode = 'Wholesale'; form.iPay = NP; form.iDel = 'Collect';
