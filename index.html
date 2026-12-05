@@ -124,6 +124,8 @@ textarea{width:100%;min-height:160px;font:13px/1.4 ui-monospace,monospace;border
 .vbar{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--blush);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:15px}.vbar small{display:block;color:var(--mut);font-size:13px}
 .vboth{display:flex;gap:10px;align-items:flex-start;background:var(--blush);border-radius:10px;padding:10px 12px;margin:10px 0 0;font-size:15px;color:var(--ink);cursor:pointer}.vboth input{width:22px;height:22px;min-height:0;margin:0;flex:none;accent-color:var(--berry)}
 .addprod{width:100%;margin-bottom:4px}
+.done{background:var(--blush);border-radius:12px;padding:10px 12px}.done>summary{cursor:pointer;font:600 15px Outfit,sans-serif;color:var(--berry);list-style-position:inside}.done>summary .note{font:400 13px Inter,sans-serif}
+.done label{display:block;margin:10px 0 4px;font-size:13px;color:var(--mut)}.done .chips{margin-top:6px}.done .arow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.done .ta{min-height:96px}.done .last{font-size:13px;color:var(--mut);white-space:pre-line;margin:6px 0 0}.done .btn.wide{width:100%;margin-top:10px}
 .ord{border-top:1px solid var(--line);padding:12px 0}
 .ord .oh{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
 .ord .oh b{font:600 16px Outfit,sans-serif;color:var(--berry)}
@@ -744,7 +746,7 @@ function actsHtml(r) {
   if (r.pay) pay = `<div class="arow"><span class="note">Paid by ${esc(r.pay)} when it was written in.</span><button type="button" class="linkish note" data-unpaid="1"><u>Change to not paid</u></button></div>`;
   else if (owe > 0) pay = `<h4>Take payment</h4><div class="arow"><label class="amtl" style="font-size:18px">R<input type="number" id="payAmt" min="0" step="1" inputmode="decimal" value="${owe}" aria-label="Amount paid"></label><input type="date" id="payDate" value="${TODAY()}" aria-label="Date paid"></div><div class="arow">${S.pays.map(p => `<button type="button" class="btn sm" data-paynow="${esc(p)}">${esc(p)}</button>`).join('')}</div><p class="note" style="margin:0">Still owes ${M(owe)}. For a part payment (half now, the rest at month-end) change the amount first.</p>`;
   if (ps.length) pay += `<ul class="plist">${ps.map(p => `<li><span>${esc(dshort(p.date))}: paid ${M(p.amount)} ${esc(p.pay)}</span><button type="button" class="rm" data-unpay="${esc(p.id)}" aria-label="Remove this payment">×</button></li>`).join('')}</ul>`;
-  return `<div class="acts"><button type="button" class="btn addprod" data-addprod="1">🛍 Add products to this visit</button>${pay}<h4>Move or change</h4><div class="arow"><label class="edc">Client<input id="edClient" list="clientList" autocomplete="off" value="${esc(r.client || 'Walk-in')}" aria-label="Client name"></label></div><div class="arow"><input type="date" id="edDate" value="${esc(r.date)}" aria-label="Day"><input type="time" id="edTime" value="${esc(r.time)}" aria-label="Time"><label class="amtl" style="font-size:18px">R<input type="number" id="edAmt" min="0" value="${esc(r.amount)}" aria-label="Price"></label><button type="button" class="btn ghost sm" data-save="1">Save</button></div><div class="arow"><button type="button" class="btn ghost sm" data-inv="1">Invoice (PDF)</button><button type="button" class="btn ghost sm" data-open="${esc(r.clientId || '')}" data-name="${esc(r.client || '')}">Client file</button><button type="button" class="btn ghost sm" data-del="${id}" style="color:var(--berry)">Remove line</button></div></div>`;
+  return `<div class="acts">${r.kind === 'svc' ? doneHtml(r) : ''}<button type="button" class="btn addprod" data-addprod="1">🛍 Add products to this visit</button>${pay}<h4>Move or change</h4><div class="arow"><label class="edc">Client<input id="edClient" list="clientList" autocomplete="off" value="${esc(r.client || 'Walk-in')}" aria-label="Client name"></label></div><div class="arow"><input type="date" id="edDate" value="${esc(r.date)}" aria-label="Day"><input type="time" id="edTime" value="${esc(r.time)}" aria-label="Time">${r.kind === 'svc' ? '' : `<label class="amtl" style="font-size:18px">R<input type="number" id="edAmt" min="0" value="${esc(r.amount)}" aria-label="Price"></label>`}<button type="button" class="btn ghost sm" data-save="1">Save</button></div><div class="arow"><button type="button" class="btn ghost sm" data-inv="1">Invoice (PDF)</button><button type="button" class="btn ghost sm" data-open="${esc(r.clientId || '')}" data-name="${esc(r.client || '')}">Client file</button><button type="button" class="btn ghost sm" data-del="${id}" style="color:var(--berry)">Remove line</button></div></div>`;
 }
 function clientInfo() {
   const n = $('fClient').value.trim(), c = n && clientByName(n);
@@ -1050,8 +1052,16 @@ $('dayPage').onclick = e => {
   const t = e.target;
   if (t.closest('[data-newbk]')) { openSheet(); return; }
   const o = t.closest('[data-open]'); if (o) { openClient(o.dataset.open, o.dataset.name); return; }
-  const a = t.closest('[data-act]'); if (a) { openRow = openRow === a.dataset.act ? '' : a.dataset.act; render(); return; }
+  const a = t.closest('[data-act]'); if (a) { openRow = openRow === a.dataset.act ? '' : a.dataset.act; ed = null; render(); return; }
   const r = S.sales.find(x => x.id === openRow);
+  if (r && ed && ed.id === r.id) {
+    const g = t.closest('[data-edgrp]'); if (g) { ed.grp = g.dataset.edgrp; render(); return; }
+    const ad = t.closest('[data-edadd]'); if (ad) { ed.codes = [...parseCodes(ed.codes), ad.dataset.edadd].join('+'); edAuto(); render(); return; }
+    const rm = t.closest('[data-edrm]'); if (rm) { const cs = parseCodes(ed.codes); cs.splice(+rm.dataset.edrm, 1); ed.codes = cs.join('+'); edAuto(); render(); return; }
+    const sy = t.closest('[data-edsty]'); if (sy) { ed.stylist = sy.dataset.edsty; render(); return; }
+    if (t.closest('[data-edtpl]')) { ed.notes = ed.notes.trim() ? ed.notes.replace(/\s*$/, '\n') + FORMULA : FORMULA; render(); const ta = $('edNotes'); if (ta) { const i = ta.value.indexOf('Colour/mix: ') + 12; ta.focus(); ta.setSelectionRange(i, i); } return; }
+    if (t.closest('[data-edsave]')) { saveDone(r); return; }
+  }
   const pn = t.closest('[data-paynow]'); if (pn && r) { takePayment(r, pn.dataset.paynow); return; }
   const up = t.closest('[data-unpay]'); if (up) { removePayment(up.dataset.unpay); return; }
   if (t.closest('[data-unpaid]') && r) { const old = r.pay; r.pay = ''; queue('updateSale', { id: r.id, f: { PaidBy: '' } }); render(); toast('Marked as not paid', () => { r.pay = old; queue('updateSale', { id: r.id, f: { PaidBy: old } }); }); return; }
@@ -1080,18 +1090,75 @@ function saveEdit(r) {
     const was = r.client || 'Walk-in', cid = resolveClient(nm), wasWalk = norm(was) === 'walk-in' && !r.clientId;
     const lines = wasWalk ? sameVisit(r) : [r], before = lines.map(x => ({ x, client: x.client, clientId: x.clientId }));
     for (const x of lines) { x.client = nm; x.clientId = cid; queue('updateSale', { id: x.id, f: { Client: nm, ClientID: cid } }); }
-    const d0 = $('edDate').value || r.date, t0 = $('edTime').value || r.time, a0 = Math.max(0, Math.round((+$('edAmt').value || 0) * 100) / 100);
+    const d0 = $('edDate').value || r.date, t0 = $('edTime').value || r.time, a0 = $('edAmt') ? Math.max(0, Math.round((+$('edAmt').value || 0) * 100) / 100) : r.amount;
     if (d0 === r.date && t0 === r.time && a0 === r.amount) {
       openRow = ''; render();
       toast(`${lines.length > 1 ? lines.length + ' lines' : 'Line'} moved from ${was} to ${nm}${clientById(cid) && !clientById(cid).phone ? '. Add the phone number under Client file' : ''}`, () => { for (const b of before) { b.x.client = b.client; b.x.clientId = b.clientId; queue('updateSale', { id: b.x.id, f: { Client: b.client, ClientID: b.clientId } }); } render(); });
       return;
     }
   }
-  const d = $('edDate').value || r.date, tm = $('edTime').value || r.time, a = Math.max(0, Math.round((+$('edAmt').value || 0) * 100) / 100);
+  const d = $('edDate').value || r.date, tm = $('edTime').value || r.time, a = $('edAmt') ? Math.max(0, Math.round((+$('edAmt').value || 0) * 100) / 100) : r.amount;
   const old = { date: r.date, time: r.time, amount: r.amount };
   Object.assign(r, { date: d, time: tm, amount: a }); queue('updateSale', { id: r.id, f: { Date: d, Time: tm, Amount: a } }); openRow = ''; render();
   toast(d !== old.date ? `Moved to ${dshort(d)} at ${tm}` : 'Saved', () => { Object.assign(r, old); queue('updateSale', { id: r.id, f: { Date: old.date, Time: old.time, Amount: old.amount } }); });
 }
+/* ---------- what was done: the booking was made ahead, the visit happened, now write in what was really done ---------- */
+let ed = null;
+const svcSum = cs => cs.reduce((a, c) => a + ((svcBy(c) || {}).price || 0), 0);
+function edAuto() { if (!ed.touched) ed.amt = Math.max(0, Math.round((ed.baseAmt + svcSum(parseCodes(ed.codes)) - ed.baseSum) * 100) / 100); }
+function doneHtml(r) {
+  if (!ed || ed.id !== r.id) ed = { id: r.id, codes: r.codes.join('+'), stylist: r.stylist, notes: r.notes || '', amt: r.amount, baseAmt: r.amount, baseSum: svcSum(r.codes), touched: false, grp: '', open: r.date <= TODAY() && !r.notes };
+  const cs = parseCodes(ed.codes), live = S.services.filter(act), groups = [...new Set(live.map(s => s.group || 'Other'))];
+  if (!groups.includes(ed.grp)) ed.grp = (svcBy(cs[cs.length - 1]) || {}).group || groups[0] || '';
+  const c = r.clientId ? clientById(r.clientId) : clientByName(r.client || ''), prev = c && visitsOf(c).find(x => x.id !== r.id && x.notes && x.date <= r.date);
+  const bad = cs.filter(x => !svcBy(x)), vary = cs.some(x => (svcBy(x) || {}).varies);
+  return `<details class="done"${ed.open ? ' open' : ''}><summary>✂️ What was done <span class="note">services, formula, price</span></summary>
+    <label>Services done (tap × to take one off, or tap below to add)</label>
+    <div class="chips">${cs.map((x, i) => `<button type="button" class="chip" aria-pressed="true" data-edrm="${i}" title="Take off"><b>${esc(x)}</b> ${esc(svcBy(x) ? shortName(svcBy(x)) : 'unknown code')} ×</button>`).join('') || '<span class="note">No service yet: tap one below</span>'}</div>
+    <div class="chips grp scrollrow">${groups.map(g => `<button type="button" class="chip" data-edgrp="${esc(g)}" aria-pressed="${g === ed.grp}">${esc(g)}</button>`).join('')}</div>
+    <div class="chips">${live.filter(s => (s.group || 'Other') === ed.grp).map(s => `<button type="button" class="chip" data-edadd="${esc(s.code)}" title="${esc(s.name)}"><b>${esc(s.code)}</b> ${esc(shortName(s))} <span class="from">+${R(s.price)}</span></button>`).join('')}</div>
+    ${S.stylists.length > 1 ? `<label>Stylist</label><div class="chips">${S.stylists.map(x => `<button type="button" class="chip" data-edsty="${esc(x)}" aria-pressed="${x === ed.stylist}">${esc(x)}</button>`).join('')}</div>` : ''}
+    <label for="edNotes">Formula and notes for this visit</label>
+    <textarea id="edNotes" class="ta" rows="4" placeholder="e.g. 7.1 + 6%, 35 min">${esc(ed.notes)}</textarea>
+    <div class="arow"><button type="button" class="btn ghost sm" data-edtpl="1">+ Colour formula lines</button></div>
+    ${prev ? `<p class="last"><b>Last formula (${esc(dshort(prev.date))}):</b> ${esc(prev.notes)}</p>` : ''}
+    <label for="edDoneAmt">Price for what was done${vary ? ' (price varies: check it)' : ''}</label>
+    <div class="arow"><label class="amtl" style="font-size:18px">R<input type="number" id="edDoneAmt" min="0" step="10" inputmode="numeric" value="${ed.amt}" aria-label="Price"></label><span class="note">${ed.amt !== r.amount ? 'was ' + R(r.amount) : ''}${bad.length ? ' Unknown code: ' + esc(bad.join(', ')) : ''}</span></div>
+    <button type="button" class="btn wide" data-edsave="1">Save what was done</button></details>`;
+}
+function saveDone(r) {
+  const cs = parseCodes(ed.codes);
+  if (!cs.length) { toast('Add at least one service'); return; }
+  if (cs.some(x => !svcBy(x))) { toast('Take off the unknown code first'); return; }
+  const amt = Math.max(0, Math.round((+ed.amt || 0) * 100) / 100), notes = ed.notes.replace(/\s+$/, '');
+  const old = { codes: r.codes.slice(), stylist: r.stylist, amount: r.amount, notes: r.notes || '', pay: r.pay }, f = {};
+  if (cs.join('+') !== r.codes.join('+')) { r.codes = cs; f.Codes = cs.join('+'); }
+  if (ed.stylist && ed.stylist !== r.stylist) { r.stylist = ed.stylist; f.Stylist = ed.stylist; }
+  let moved = null;
+  if (amt !== r.amount) {
+    /* paid in full when booked, and now it costs more: keep that payment, the extra shows as owing */
+    if (r.pay && amt > r.amount) { moved = { id: newId(), saleId: r.id, date: r.date, amount: r.amount, pay: r.pay }; S.payments = S.payments || []; S.payments.push(moved); queue('addPayment', moved); r.pay = ''; f.PaidBy = ''; }
+    r.amount = amt; f.Amount = amt;
+  }
+  const noteCh = notes !== (r.notes || '');
+  if (noteCh) { r.notes = notes; queue('setNote', { id: r.id, notes }); }
+  if (Object.keys(f).length) queue('updateSale', { id: r.id, f });
+  if (!noteCh && !Object.keys(f).length) { toast('Nothing changed'); return; }
+  ed = null; render();
+  toast(`Saved: ${r.codes.join('+')}, ${R(r.amount)}${owingOf(r) > 0 ? ', owes ' + R(owingOf(r)) : ''}${noteCh ? ' + formula' : ''}`, () => {
+    if (moved) removePayment(moved.id, true);
+    Object.assign(r, { codes: old.codes, stylist: old.stylist, amount: old.amount, pay: old.pay });
+    queue('updateSale', { id: r.id, f: { Codes: old.codes.join('+'), Stylist: old.stylist, Amount: old.amount, PaidBy: old.pay } });
+    if (noteCh) { r.notes = old.notes; queue('setNote', { id: r.id, notes: old.notes }); }
+    ed = null; render();
+  });
+}
+$('dayPage').addEventListener('input', e => {
+  if (!ed) return; const t = e.target;
+  if (t.id === 'edNotes') ed.notes = t.value;
+  if (t.id === 'edDoneAmt') { ed.amt = Math.max(0, +t.value || 0); ed.touched = true; }
+});
+$('dayPage').addEventListener('toggle', e => { if (ed && e.target.classList && e.target.classList.contains('done')) ed.open = e.target.open; }, true);
 function openSheet(prefilled) {
   sheetOpen = true; $('fDate').value = day; form.pay = NP;
   if (!prefilled) $('fTime').value = day === TODAY() ? nowTime() : '09:00';
