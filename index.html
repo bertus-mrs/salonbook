@@ -142,6 +142,8 @@ textarea{width:100%;min-height:160px;font:13px/1.4 ui-monospace,monospace;border
 .sbcam{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;font-size:16px;cursor:pointer;margin:4px 0 6px}
 .sbhit{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 2px;color:var(--ink);font:15px Inter,sans-serif;cursor:pointer}.sbhit small{color:var(--mut)}
 .sbit{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}.sbit small{display:block;color:var(--mut);font-size:12px}.sbit .bq{grid-area:auto}
+.sbrecv{border:1px solid var(--line);border-radius:12px;padding:6px 12px 10px}.sbrecv>summary{font:600 15px Outfit,sans-serif;color:var(--berry)}.sbrecv input{margin-top:6px}
+.shopbar{display:flex;justify-content:flex-end;margin:0 0 10px}
 .sbowe{background:var(--blush);border-radius:12px;padding:10px 12px;margin:4px 0 10px;font-size:15px}
 .photocard{max-height:92vh;overflow:auto;width:min(760px,100vw)}.photocard img{width:100%;border-radius:10px;margin-top:10px;display:block}
 </style>
@@ -398,6 +400,7 @@ nav button.money{margin-left:auto}
   </div>
 </section>
 <section id="v-shop" hidden>
+  <div class="shopbar"><button type="button" class="btn ghost sm" id="goRecv">📦 Stock came in? Capture it</button></div>
   <div class="grid2">
     <form class="card" id="shopForm" hidden><h3>Sell a salon product</h3><p class="note" id="sBank"></p>
       <label>Product</label><div class="chips" id="sProd"></div>
@@ -453,7 +456,7 @@ nav button.money{margin-left:auto}
     <button role="tab" data-m="mday" aria-selected="true">Day takings</button>
     <button role="tab" data-m="month" aria-selected="false">Month-end</button>
     <button role="tab" data-m="exp" aria-selected="false">Expenses</button>
-    <button role="tab" data-m="bills" aria-selected="false">Supplier invoices</button>
+    <button role="tab" data-m="bills" aria-selected="false">📦 Stock received</button>
     <button type="button" class="linkish note" id="mHide" style="margin-left:auto;padding:8px 4px">Hide figures</button>
   </div>
   <div id="p-mday">
@@ -493,8 +496,8 @@ nav button.money{margin-left:auto}
 </div>
 <div id="p-bills" hidden>
   <div class="grid2">
-    <form class="card" id="sbForm"><h3>Capture a supplier invoice</h3>
-      <p class="note" style="margin-top:0">For stock that came in. Take a photo of the invoice, then fill in the top details. The photo is saved to Google Drive in "Salon Book supplier invoices", a folder per month, ready for the bookkeeper.</p>
+    <form class="card" id="sbForm"><h3>📦 Stock received</h3>
+      <p class="note" style="margin-top:0">When a delivery comes in: photograph the supplier's invoice, fill in the details, then tick the products that came in so the shelf count goes up. The photo is saved to Google Drive ("Salon Book supplier invoices", a folder per month) for the bookkeeper.</p>
       <div class="sbphotos" id="sbPhotos"></div>
       <label class="btn ghost sbcam" for="sbCam" id="sbCamL">📷 <span id="sbCamT">Take a photo of the invoice</span></label><input type="file" id="sbCam" accept="image/*" multiple hidden>
       <datalist id="supList"></datalist>
@@ -503,7 +506,7 @@ nav button.money{margin-left:auto}
       <label>Whose money pays it</label><div class="chips" id="sbAcc"></div>
       <label>Type</label><div class="chips" id="sbCat"></div>
       <label>Paid?</label><div class="chips" id="sbPay"></div>
-      <details id="sbItemsBox" class="paymore"><summary class="note" id="sbItemsSum">Products received (optional: adds them to the shelf count)</summary>
+      <details id="sbItemsBox" class="paymore sbrecv" open><summary id="sbItemsSum">Products that came in</summary>
         <input id="sbItemQ" type="search" placeholder="Search salon products: mask, ghd, kadus" autocomplete="off" aria-label="Search products received">
         <div id="sbHits"></div><div id="sbItems"></div>
       </details>
@@ -1893,9 +1896,9 @@ function renderSbForm() {
   sbItems = sbItems.filter(it => prodBy(it.code));
   $('sbItems').innerHTML = sbItems.map((it, i) => { const p = prodBy(it.code); return `<div class="sbit"><span>${esc(p.name)}<small>${esc(it.code)} · on the shelf ${shelfLeft(p)} → ${shelfLeft(p) + it.qty}</small></span><span class="bq"><button type="button" data-sbm="${i}" aria-label="One less">−</button><b>${it.qty}</b><button type="button" data-sbp="${i}" aria-label="One more">+</button></span><button type="button" class="x" data-sbx="${i}" aria-label="Take ${esc(p.name)} off">×</button></div>`; }).join('');
   const n = sbItems.reduce((a, it) => a + it.qty, 0);
-  $('sbItemsSum').textContent = n ? `Products received: ${n} item${n > 1 ? 's' : ''} going onto the shelf count` : 'Products received (optional: adds them to the shelf count)';
-  const q = norm($('sbItemQ').value.trim());
-  $('sbHits').innerHTML = q ? S.products.filter(p => act(p) && (norm(p.name).includes(q) || norm(p.code).includes(q) || norm(p.category || '').includes(q))).slice(0, 8).map(p => `<button type="button" class="sbhit" data-sbadd="${esc(p.code)}"><span>${esc(p.name)}<br><small>${esc(p.code)}${p.category ? ' · ' + esc(p.category) : ''}</small></span><small>on shelf ${shelfLeft(p)} +</small></button>`).join('') || '<p class="note">No salon product matches. Icon products are not shelf-counted.</p>' : '';
+  $('sbItemsSum').textContent = n ? `Products that came in: ${n} item${n > 1 ? 's' : ''} going onto the shelf` : 'Products that came in (search, tap, set how many)';
+  const q = norm($('sbItemQ').value.trim()), words = q.split(' ').filter(Boolean);
+  $('sbHits').innerHTML = q ? S.products.filter(p => { if (!act(p)) return false; const hay = norm(p.name + ' ' + p.code + ' ' + (p.category || '') + ' ' + (p.supplier || '')); return words.every(w => hay.includes(w)); }).slice(0, 10).map(p => `<button type="button" class="sbhit" data-sbadd="${esc(p.code)}"><span>${esc(p.name)}<br><small>${esc(p.code)}${p.category ? ' · ' + esc(p.category) : ''}</small></span><small>on shelf ${shelfLeft(p)} +</small></button>`).join('') || '<p class="note">No salon product matches. Icon products are not shelf-counted.</p>' : '';
 }
 function renderBills() {
   if (!$('sbDate').value) $('sbDate').value = TODAY();
@@ -1924,6 +1927,7 @@ $('sbCam').onchange = async e => {
   camOpen = 0; sbNoPhotoOk = false; if (!showMoney) setMoney(true); else renderSbForm();
 };
 $('sbItemQ').oninput = renderSbForm;
+$('goRecv').onclick = () => { mview = 'bills'; document.querySelector('#tabs [data-v=money]').click(); scrollTo(0, 0); };
 $('sbForm').onclick = e => {
   const t = e.target, px = t.closest('[data-sbpx]'), ad = t.closest('[data-sbadd]'), pl = t.closest('[data-sbp]'), mi = t.closest('[data-sbm]'), x = t.closest('[data-sbx]');
   if (px) sbPhotos.splice(+px.dataset.sbpx, 1);
@@ -1944,7 +1948,7 @@ $('sbForm').onsubmit = e => {
   S.bills = S.bills || []; S.bills.push(b);
   queue('addBill', Object.assign({}, b, { photos: sbPhotos.map(d => ({ data: d.slice(d.indexOf(',') + 1), mime: 'image/jpeg' })) }));
   for (const it of b.items) { const p = prodBy(it.code); p.start = (p.start || 0) + it.qty; queue('setField', { kind: 'prod', code: it.code, field: 'StartStock', value: it.qty, add: true }); }
-  sbPhotos = []; sbItems = []; sbNoPhotoOk = false; $('sbSup').value = ''; $('sbNo').value = ''; $('sbTot').value = ''; $('sbItemQ').value = ''; $('sbDate').value = TODAY(); form.sbPay = NP; $('sbItemsBox').open = false;
+  sbPhotos = []; sbItems = []; sbNoPhotoOk = false; $('sbSup').value = ''; $('sbNo').value = ''; $('sbTot').value = ''; $('sbItemQ').value = ''; $('sbDate').value = TODAY(); form.sbPay = NP; $('sbItemsBox').open = true;
   form.sbFilter = 'This month'; render();
   toast(`${sup} invoice saved, ${R(tot)}${paid ? ' paid ' + b.paidBy : ', not paid yet'}${b.items.length ? ', shelf count updated' : ''}`, () => removeBill(b.id, true));
 };
