@@ -143,7 +143,10 @@ textarea{width:100%;min-height:160px;font:13px/1.4 ui-monospace,monospace;border
 .sbhit{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 2px;color:var(--ink);font:15px Inter,sans-serif;cursor:pointer}.sbhit small{color:var(--mut)}
 .sbit{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}.sbit small{display:block;color:var(--mut);font-size:12px}.sbit .bq{grid-area:auto}
 .sbrecv{border:1px solid var(--line);border-radius:12px;padding:6px 12px 10px}.sbrecv>summary{font:600 15px Outfit,sans-serif;color:var(--berry)}.sbrecv input{margin-top:6px}
-.shopbar{display:flex;justify-content:flex-end;margin:0 0 10px}
+.shopbar{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+#iconForm.stkmode .quick,#iconForm.stkmode #iBar,#iconForm.stkmode .star{display:none!important}
+.ii.stk{grid-template-columns:minmax(0,1fr) auto}.ii.stk .shelf{font-weight:600;font-size:14px;white-space:nowrap}.ii.stk.sel{background:var(--blush)}
+.stkrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 4px 12px;background:var(--blush);border-bottom:1px solid var(--line)}.stkrow label{width:100%;margin:0;font-size:13px;color:var(--mut)}.stkrow input{width:5em;text-align:center;font-size:18px;min-height:40px}
 .sbowe{background:var(--blush);border-radius:12px;padding:10px 12px;margin:4px 0 10px;font-size:15px}
 .photocard{max-height:92vh;overflow:auto;width:min(760px,100vw)}.photocard img{width:100%;border-radius:10px;margin-top:10px;display:block}
 </style>
@@ -400,7 +403,7 @@ nav button.money{margin-left:auto}
   </div>
 </section>
 <section id="v-shop" hidden>
-  <div class="shopbar"><button type="button" class="btn ghost sm" id="goRecv">📦 Stock came in? Capture it</button></div>
+  <div class="shopbar"><button type="button" class="btn ghost sm" id="stkBtn">📋 Stocktake</button><button type="button" class="btn ghost sm" id="goRecv">📦 Stock came in? Capture it</button></div>
   <div class="grid2">
     <form class="card" id="shopForm" hidden><h3>Sell a salon product</h3><p class="note" id="sBank"></p>
       <label>Product</label><div class="chips" id="sProd"></div>
@@ -411,6 +414,7 @@ nav button.money{margin-left:auto}
     </form>
     <form class="card icard" id="iconForm">
       <div class="vbar" id="iVisit" hidden></div>
+      <div class="vbar stkbar" id="stkBar" hidden><span>📋 <b>Stocktake</b><small>Find a product (search or the brand buttons), tap it, type how many are on the shelf, Save. The app works out the difference.</small></span><button type="button" class="btn ghost sm" id="stkDone">Done</button></div>
       <p class="note" id="iBank" hidden></p>
       <input id="iSearch" type="search" placeholder="Search: invigo fine, puff, jam" autocomplete="off" aria-label="Search products">
       <div class="chips grp scrollrow" id="iBrands"></div>
@@ -432,7 +436,7 @@ nav button.money{margin-left:auto}
         <div class="two bbtn"><button class="btn ibtn" id="iDone">Done</button><button type="button" class="btn ibtn" id="iDoneInv">Done + invoice</button></div>
       </div>
     </form>
-    <div class="card" id="stockCard"><h3>Shelf stock</h3><div class="scroll"><table><thead><tr><th>Code</th><th>Product</th><th class="n">Price</th><th class="n">Sold this month</th><th class="n">Left</th></tr></thead><tbody id="stockT"></tbody></table></div><p class="note">Only items she counts (with stock added under Price list). Running low first. Icon products are not stock-counted.</p></div>
+    <div class="card" id="stockCard"><h3>Shelf stock</h3><div class="scroll"><table><thead><tr><th>Code</th><th>Product</th><th class="n">Price</th><th class="n">Sold this month</th><th class="n">Left</th></tr></thead><tbody id="stockT"></tbody></table></div><p class="note">Products that have been counted (📋 Stocktake) or received (📦 Stock came in). Running low first.</p></div>
   </div>
 </section>
 <section id="v-bulk" hidden>
@@ -507,7 +511,7 @@ nav button.money{margin-left:auto}
       <label>Type</label><div class="chips" id="sbCat"></div>
       <label>Paid?</label><div class="chips" id="sbPay"></div>
       <details id="sbItemsBox" class="paymore sbrecv" open><summary id="sbItemsSum">Products that came in</summary>
-        <input id="sbItemQ" type="search" placeholder="Search salon products: mask, ghd, kadus" autocomplete="off" aria-label="Search products received">
+        <input id="sbItemQ" type="search" placeholder="Search: mask, ghd, kadus, icon spa" autocomplete="off" aria-label="Search products received">
         <div id="sbHits"></div><div id="sbItems"></div>
       </details>
       <button class="btn" style="width:100%;margin-top:14px">Save invoice</button>
@@ -689,7 +693,7 @@ const EX = '🛍 ', FAV = '★ Favourites';
 const K_FAV = 'sb-favs';
 const favs = () => new Set(ls.get(K_FAV, []));
 function toggleFav(k) { const f = favs(); if (f.has(k)) f.delete(k); else f.add(k); ls.set(K_FAV, [...f]); }   /* brand chips starting with this are salon-extra categories */
-const shelfLeft = p => (p.start || 0) - S.sales.filter(x => x.kind === 'prod' && lineOf(x) === 'Salon' && x.codes[0] === p.code).reduce((a, x) => a + (x.qty || 1), 0);
+const shelfLeft = (p, line) => (p.start || 0) - S.sales.filter(x => x.kind === 'prod' && lineOf(x) === (line || 'Salon') && x.codes[0] === p.code).reduce((a, x) => a + (x.qty || 1), 0);
 /* Salon vs Icon: every sale has a line, every expense an account */
 const BANK = k => (S.banks && S.banks[k]) || (k === 'Icon' ? 'Capitec' : 'ABSA');
 const iconBy = c => (S.icon || []).find(p => p.code === c);
@@ -873,8 +877,13 @@ function iconList() {
   else list = (S.icon || []).filter(p => act(p) && p.brand === br).map(ic);
   $('iList').innerHTML = head + list.map(({ line, p }) => {
     const k = line + '|' + p.code, n = basket.filter(b => b.code === p.code && b.line === line).reduce((a, b) => a + b.qty, 0);
-    const meta = line === 'Salon' ? '🛍 ' + esc(catOf(p)) + (p.start ? ' · ' + shelfLeft(p) + ' left' : '') : esc(p.brand) + (p.range ? ' · ' + esc(p.range) : '');
+    const meta = (line === 'Salon' ? '🛍 ' + esc(catOf(p)) : esc(p.brand) + (p.range ? ' · ' + esc(p.range) : '')) + (p.start || stkDone.has(k) ? ' · ' + shelfLeft(p, line) + ' left' : '');
     const price = line === 'Salon' ? R(p.price) : R(unitOf(p));
+    if (stockMode) {
+      const sh = shelfLeft(p, line), sel = stkSel === k;
+      return `<button type="button" class="ii stk${sel ? ' sel' : ''}" data-ic="${esc(p.code)}" data-il="${line}"><span class="nm">${esc(p.name)}<small>${line === 'Salon' ? '🛍 ' + esc(catOf(p)) : esc(p.brand)}${stkDone.has(k) ? ' · ✓ counted' : ''}</small></span><b class="shelf">${p.start || stkDone.has(k) ? sh + ' on shelf' : 'not counted'}</b></button>` +
+        (sel ? `<div class="stkrow"><label for="stkIn">Count on the shelf now</label><span class="bq"><button type="button" data-stm="1" aria-label="One less">−</button><input id="stkIn" type="number" min="0" step="1" inputmode="numeric" value="${Math.max(0, sh)}"><button type="button" data-stp="1" aria-label="One more">+</button></span><button type="button" class="btn sm" data-stsave="1">Save</button></div>` : '');
+    }
     return `<button type="button" class="ii" data-ic="${esc(p.code)}" data-il="${line}" aria-pressed="${n > 0}"><span class="nm">${esc(p.name)}<small>${meta}</small></span><b>${price}</b>${n ? `<span class="qb">${n}</span>` : '<span class="plus" aria-hidden="true">+</span>'}<span class="star${F.has(k) ? ' on' : ''}" data-star="${esc(k)}" role="button" aria-label="${F.has(k) ? 'Unpin' : 'Pin'} ${esc(p.name)}">${F.has(k) ? '★' : '☆'}</span></button>`;
   }).join('');
 }
@@ -898,12 +907,11 @@ function renderShop() {
   const p = prodBy(form.sProd), q = Math.max(1, +$('sQty').value || 1);
   $('sDesc').textContent = p ? `${p.name} x${q}` : 'No products in the sheet yet'; $('sAmt').textContent = R(p ? p.price * q : 0);
   const m = TODAY().slice(0, 7);
-  const counted = S.products.filter(p => act(p) && p.start > 0).sort((a, b) => shelfLeft(a) - shelfLeft(b));
-  $('stockCard').hidden = !counted.length;
-  $('stockT').innerHTML = counted.map(p => {
-    const mine = S.sales.filter(x => x.kind === 'prod' && x.codes[0] === p.code);
-    const sold = mine.reduce((a, x) => a + x.qty, 0), msold = mine.filter(x => x.date.startsWith(m)).reduce((a, x) => a + x.qty, 0), left = p.start - sold;
-    return `<tr><td><span class="code p">${esc(p.code)}</span></td><td>${esc(p.name)}</td><td class="n">${R(p.price)}</td><td class="n">${msold}</td><td class="n" style="${left <= 3 ? 'color:var(--berry);font-weight:700' : ''}">${left}${left <= 3 ? ' reorder' : ''}</td></tr>`;
+  const counted = [...S.products.filter(p => act(p) && p.start).map(p => ({ p, line: 'Salon' })), ...(S.icon || []).filter(p => act(p) && p.start).map(p => ({ p, line: 'Icon' }))].sort((a, b) => shelfLeft(a.p, a.line) - shelfLeft(b.p, b.line));
+  $('stockCard').hidden = !counted.length || stockMode;
+  $('stockT').innerHTML = counted.map(({ p, line }) => {
+    const msold = S.sales.filter(x => x.kind === 'prod' && lineOf(x) === line && x.codes[0] === p.code && x.date.startsWith(m)).reduce((a, x) => a + (x.qty || 1), 0), left = shelfLeft(p, line);
+    return `<tr><td><span class="code ${line === 'Icon' ? 'i' : 'p'}">${esc(p.code)}</span></td><td>${esc(p.name)}</td><td class="n">${R(line === 'Icon' ? retailOf(p) : p.price)}</td><td class="n">${msold}</td><td class="n" style="${left <= 3 ? 'color:var(--berry);font-weight:700' : ''}">${left}${left <= 3 ? ' reorder' : ''}</td></tr>`;
   }).join('');
 }
 function renderExp() {
@@ -1282,6 +1290,17 @@ function renderBasket() {
   basketTotals();
 }
 $('iList').onclick = e => {
+  if (stockMode) {
+    const t = e.target, inp = $('stkIn');
+    if (t.closest('[data-stm]') && inp) { inp.value = Math.max(0, (+inp.value || 0) - 1); return; }
+    if (t.closest('[data-stp]') && inp) { inp.value = (+inp.value || 0) + 1; return; }
+    if (t.closest('[data-stsave]')) { saveCount(); return; }
+    const b = t.closest('[data-ic]'); if (!b) return;
+    const k = (b.dataset.il === 'Salon' ? 'Salon' : 'Icon') + '|' + b.dataset.ic;
+    stkSel = stkSel === k ? '' : k; iconList();
+    if (stkSel && $('stkIn')) { $('stkIn').focus(); $('stkIn').select(); }
+    return;
+  }
   const st = e.target.closest('[data-star]'); if (st) { toggleFav(st.dataset.star); iconList(); return; }
   const b = e.target.closest('[data-ic]'); if (!b) return;
   const code = b.dataset.ic, line = b.dataset.il === 'Salon' ? 'Salon' : 'Icon', ex = basket.find(x => x.code === code && x.line === line);
@@ -1335,6 +1354,7 @@ $('iconForm').onsubmit = e => { e.preventDefault(); finishBasket(false); };
 const visitOwing = () => visit ? sameVisit(visit).filter(x => !isBulkSale(x) && owingOf(x) > 0) : [];
 const bothOwe = () => visit && !bulkSelling && $('iBoth').checked ? visitOwing().reduce((a, x) => a + owingOf(x), 0) : 0;
 function startVisit(r) {
+  if (stockMode) setStockMode(false);
   endBulkSale(); endVisit();
   visit = r; visitSaved = { basket, iMode: form.iMode, iPay: form.iPay, iDel: form.iDel, client: $('iClient').value };
   basket = []; form.iMode = 'Retail'; form.iPay = ''; form.iDel = 'Collect'; $('iBoth').checked = true; iconQ = ''; $('iSearch').value = '';
@@ -1770,7 +1790,7 @@ const iconHome = { parent: $('iconForm').parentNode, next: $('iconForm').nextEle
 const showDetail = id => { const el = $(id); if (innerWidth < 860 && el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth' }); };
 function startBulkSale() {
   if (bulkSelling) return;
-  endVisit();
+  endVisit(); if (stockMode) { stockMode = false; stkSel = ''; $('iconForm').classList.remove('stkmode'); $('stkBar').hidden = true; $('stkBtn').textContent = '📋 Stocktake'; }
   bulkSelling = true; bulkDate = TODAY(); bulkOpen = '';
   bulkSaved = { basket, iMode: form.iMode, iPay: form.iPay, iDel: form.iDel, client: $('iClient').value };
   basket = []; form.iMode = 'Wholesale'; form.iPay = NP; form.iDel = 'Collect';
@@ -1878,6 +1898,34 @@ function payOrder(o, method) {
   render(); toast(`${o.lines[0].client} paid ${R(amt)} ${method}${still > 0 ? ', still owes ' + R(still) : ''}`, () => { made.forEach(p => removePayment(p.id, true)); });
 }
 
+/* ---------- stocktake: count what is on the shelf, the app adjusts the stock by the difference ---------- */
+let stockMode = false, stkSel = '';
+const stkDone = new Set();
+const stockItem = (line, code) => line === 'Icon' ? iconBy(code) : prodBy(code);
+function setStockMode(on) {
+  if (on) { endVisit(); endBulkSale(); }
+  stockMode = on; stkSel = '';
+  $('iconForm').classList.toggle('stkmode', on); $('stkBar').hidden = !on;
+  $('stkBtn').textContent = on ? '✓ Done counting' : '📋 Stocktake';
+  if (on) closePay();
+  render();
+}
+function saveCount() {
+  const [line, code] = [stkSel.slice(0, stkSel.indexOf('|')), stkSel.slice(stkSel.indexOf('|') + 1)], p = stockItem(line, code), inp = $('stkIn');
+  if (!p || !inp) return;
+  const n = Math.max(0, Math.round(+inp.value || 0)), was = shelfLeft(p, line), d = n - was, k = stkSel;
+  const had = stkDone.has(k); stkDone.add(k); stkSel = '';
+  if (d) { p.start = (p.start || 0) + d; queue('setField', { kind: line === 'Icon' ? 'icon' : 'prod', code, field: 'StartStock', value: d, add: true }); }
+  render();
+  toast(d ? `${p.name}: ${n} on the shelf (was ${was})` : `${p.name}: ${n} on the shelf, matches`, () => {
+    if (d) { p.start -= d; queue('setField', { kind: line === 'Icon' ? 'icon' : 'prod', code, field: 'StartStock', value: -d, add: true }); }
+    if (!had) stkDone.delete(k); render();
+  });
+}
+$('stkBtn').onclick = () => setStockMode(!stockMode);
+$('stkDone').onclick = () => setStockMode(false);
+$('iList').addEventListener('keydown', e => { if (stockMode && e.target.id === 'stkIn' && e.key === 'Enter') { e.preventDefault(); saveCount(); } });
+
 /* ---------- supplier invoices: stock received, with a photo saved to Google Drive ---------- */
 let camOpen = 0, sbPhotos = [], sbItems = [], sbNoPhotoOk = false, sbOpen = '';
 const allExp = () => S.exp.concat((S.bills || []).map(b => ({ id: 'B:' + b.id, date: b.date, desc: b.supplier + (b.invNo ? ' inv ' + b.invNo : '') + (b.photos ? ' 📷' : ''), cat: b.cat || 'Salon stock', amount: b.total, pay: b.paidBy || NP, account: b.account, bill: b })));
@@ -1893,12 +1941,14 @@ function shrinkPhoto(file) {
 function renderSbForm() {
   $('sbPhotos').innerHTML = sbPhotos.map((p, i) => `<div class="ph"><img src="${p}" alt="Invoice page ${i + 1}"><button type="button" class="x" data-sbpx="${i}" aria-label="Take page ${i + 1} off">×</button></div>`).join('');
   $('sbCamT').textContent = sbPhotos.length ? 'Add another page' : 'Take a photo of the invoice';
-  sbItems = sbItems.filter(it => prodBy(it.code));
-  $('sbItems').innerHTML = sbItems.map((it, i) => { const p = prodBy(it.code); return `<div class="sbit"><span>${esc(p.name)}<small>${esc(it.code)} · on the shelf ${shelfLeft(p)} → ${shelfLeft(p) + it.qty}</small></span><span class="bq"><button type="button" data-sbm="${i}" aria-label="One less">−</button><b>${it.qty}</b><button type="button" data-sbp="${i}" aria-label="One more">+</button></span><button type="button" class="x" data-sbx="${i}" aria-label="Take ${esc(p.name)} off">×</button></div>`; }).join('');
+  sbItems = sbItems.filter(it => stockItem(it.line, it.code));
+  $('sbItems').innerHTML = sbItems.map((it, i) => { const p = stockItem(it.line, it.code), sh = shelfLeft(p, it.line); return `<div class="sbit"><span>${esc(p.name)}<small>${esc(it.code)} · on the shelf ${sh} → ${sh + it.qty}</small></span><span class="bq"><button type="button" data-sbm="${i}" aria-label="One less">−</button><b>${it.qty}</b><button type="button" data-sbp="${i}" aria-label="One more">+</button></span><button type="button" class="x" data-sbx="${i}" aria-label="Take ${esc(p.name)} off">×</button></div>`; }).join('');
   const n = sbItems.reduce((a, it) => a + it.qty, 0);
   $('sbItemsSum').textContent = n ? `Products that came in: ${n} item${n > 1 ? 's' : ''} going onto the shelf` : 'Products that came in (search, tap, set how many)';
   const q = norm($('sbItemQ').value.trim()), words = q.split(' ').filter(Boolean);
-  $('sbHits').innerHTML = q ? S.products.filter(p => { if (!act(p)) return false; const hay = norm(p.name + ' ' + p.code + ' ' + (p.category || '') + ' ' + (p.supplier || '')); return words.every(w => hay.includes(w)); }).slice(0, 10).map(p => `<button type="button" class="sbhit" data-sbadd="${esc(p.code)}"><span>${esc(p.name)}<br><small>${esc(p.code)}${p.category ? ' · ' + esc(p.category) : ''}</small></span><small>on shelf ${shelfLeft(p)} +</small></button>`).join('') || '<p class="note">No salon product matches. Icon products are not shelf-counted.</p>' : '';
+  const hitOf = p => { if (!act(p)) return false; const hay = norm(p.name + ' ' + p.code + ' ' + (p.category || '') + ' ' + (p.supplier || '') + ' ' + (p.brand || '') + ' ' + (p.range || '')); return words.every(w => hay.includes(w)); };
+  const hits = [...S.products.filter(hitOf).map(p => ({ p, line: 'Salon' })), ...(S.icon || []).filter(hitOf).map(p => ({ p, line: 'Icon' }))].slice(0, 12);
+  $('sbHits').innerHTML = q ? hits.map(({ p, line }) => `<button type="button" class="sbhit" data-sbadd="${esc(p.code)}" data-sbl="${line}"><span>${esc(p.name)}<br><small>${esc(p.code)} · ${line === 'Icon' ? esc(p.brand) : esc(catOf(p))}</small></span><small>on shelf ${shelfLeft(p, line)} +</small></button>`).join('') || '<p class="note">No product matches that.</p>' : '';
 }
 function renderBills() {
   if (!$('sbDate').value) $('sbDate').value = TODAY();
@@ -1931,7 +1981,7 @@ $('goRecv').onclick = () => { mview = 'bills'; document.querySelector('#tabs [da
 $('sbForm').onclick = e => {
   const t = e.target, px = t.closest('[data-sbpx]'), ad = t.closest('[data-sbadd]'), pl = t.closest('[data-sbp]'), mi = t.closest('[data-sbm]'), x = t.closest('[data-sbx]');
   if (px) sbPhotos.splice(+px.dataset.sbpx, 1);
-  else if (ad) { const ex = sbItems.find(it => it.code === ad.dataset.sbadd); if (ex) ex.qty++; else sbItems.push({ code: ad.dataset.sbadd, qty: 1 }); $('sbItemQ').value = ''; }
+  else if (ad) { const line = ad.dataset.sbl === 'Icon' ? 'Icon' : 'Salon', ex = sbItems.find(it => it.code === ad.dataset.sbadd && it.line === line); if (ex) ex.qty++; else sbItems.push({ code: ad.dataset.sbadd, line, qty: 1 }); $('sbItemQ').value = ''; }
   else if (pl) sbItems[+pl.dataset.sbp].qty++;
   else if (mi) { const i = +mi.dataset.sbm; if (--sbItems[i].qty < 1) sbItems.splice(i, 1); }
   else if (x) sbItems.splice(+x.dataset.sbx, 1);
@@ -1944,10 +1994,10 @@ $('sbForm').onsubmit = e => {
   if (!sup || !(tot > 0)) { toast('Type the supplier and the invoice total'); return; }
   if (!sbPhotos.length && !sbNoPhotoOk) { sbNoPhotoOk = true; toast('No photo yet. Take one, or tap Save again to save without a photo'); return; }
   const paid = form.sbPay !== NP;
-  const b = { id: newId(), date: $('sbDate').value || TODAY(), supplier: sup, invNo: $('sbNo').value.trim(), total: tot, account: form.sbAcc === 'Icon' ? 'Icon' : 'Salon', cat: form.sbCat, paidBy: paid ? form.sbPay : '', paidDate: paid ? TODAY() : '', items: sbItems.map(it => ({ code: it.code, qty: it.qty })), photos: sbPhotos.length, pending: sbPhotos.length > 0, links: [], notes: '' };
+  const b = { id: newId(), date: $('sbDate').value || TODAY(), supplier: sup, invNo: $('sbNo').value.trim(), total: tot, account: form.sbAcc === 'Icon' ? 'Icon' : 'Salon', cat: form.sbCat, paidBy: paid ? form.sbPay : '', paidDate: paid ? TODAY() : '', items: sbItems.map(it => ({ code: it.code, line: it.line, qty: it.qty })), photos: sbPhotos.length, pending: sbPhotos.length > 0, links: [], notes: '' };
   S.bills = S.bills || []; S.bills.push(b);
   queue('addBill', Object.assign({}, b, { photos: sbPhotos.map(d => ({ data: d.slice(d.indexOf(',') + 1), mime: 'image/jpeg' })) }));
-  for (const it of b.items) { const p = prodBy(it.code); p.start = (p.start || 0) + it.qty; queue('setField', { kind: 'prod', code: it.code, field: 'StartStock', value: it.qty, add: true }); }
+  for (const it of b.items) { const p = stockItem(it.line, it.code); p.start = (p.start || 0) + it.qty; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: it.qty, add: true }); }
   sbPhotos = []; sbItems = []; sbNoPhotoOk = false; $('sbSup').value = ''; $('sbNo').value = ''; $('sbTot').value = ''; $('sbItemQ').value = ''; $('sbDate').value = TODAY(); form.sbPay = NP; $('sbItemsBox').open = true;
   form.sbFilter = 'This month'; render();
   toast(`${sup} invoice saved, ${R(tot)}${paid ? ' paid ' + b.paidBy : ', not paid yet'}${b.items.length ? ', shelf count updated' : ''}`, () => removeBill(b.id, true));
@@ -1955,11 +2005,11 @@ $('sbForm').onsubmit = e => {
 function removeBill(id, quiet) {
   const b = (S.bills || []).find(x => x.id === id); if (!b) return;
   S.bills = S.bills.filter(x => x.id !== id); queue('delBill', { id });
-  for (const it of b.items || []) { const p = prodBy(it.code); if (p) { p.start = (p.start || 0) - it.qty; queue('setField', { kind: 'prod', code: it.code, field: 'StartStock', value: -it.qty, add: true }); } }
+  for (const it of b.items || []) { const p = stockItem(it.line, it.code); if (p) { p.start = (p.start || 0) - it.qty; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: -it.qty, add: true }); } }
   render();
   if (!quiet) toast(`${b.supplier} invoice removed${(b.items || []).length ? ', shelf count put back' : ''}`, () => {
     S.bills.push(b); queue('undelBill', { id });
-    for (const it of b.items || []) { const p = prodBy(it.code); if (p) { p.start = (p.start || 0) + it.qty; queue('setField', { kind: 'prod', code: it.code, field: 'StartStock', value: it.qty, add: true }); } }
+    for (const it of b.items || []) { const p = stockItem(it.line, it.code); if (p) { p.start = (p.start || 0) + it.qty; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: it.qty, add: true }); } }
     render();
   });
 }
