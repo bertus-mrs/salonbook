@@ -139,6 +139,8 @@ textarea{width:100%;min-height:160px;font:13px/1.4 ui-monospace,monospace;border
 .bform{display:grid;gap:4px}
 /* supplier invoices */
 .sbphotos{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.sbphotos .ph{position:relative}.sbphotos img{width:84px;height:110px;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block}.sbphotos .x{position:absolute;top:-8px;right:-8px;background:var(--card);border:1px solid var(--line);border-radius:50%;width:28px;height:28px;min-height:0;padding:0}
+.sbcams{display:grid;grid-template-columns:2fr 1fr;gap:8px}.sbcams .sbcam{margin:4px 0 6px}
+.sbphotos .ph small{position:absolute;left:4px;bottom:4px;background:#000a;color:#fff;font-size:11px;border-radius:6px;padding:1px 5px}
 .sbcam{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;font-size:16px;cursor:pointer;margin:4px 0 6px}
 .sbhit{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 2px;color:var(--ink);font:15px Inter,sans-serif;cursor:pointer}.sbhit small{color:var(--mut)}
 .sbit{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}.sbit small{display:block;color:var(--mut);font-size:12px}.sbit .bq{grid-area:auto}.sbit{grid-template-columns:minmax(0,1fr) auto}.sbq{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.sbq .lb{font-size:13px;color:var(--mut)}.sbq .lb.free{margin-left:6px;color:var(--cu);font-weight:600}.sbq .bq input{width:3.6em;text-align:center;min-height:40px;padding:4px}.sbc{display:flex;align-items:center;gap:4px;margin:0;font-size:16px}.sbc input{width:5.5em;min-height:40px}.sbc small{font-size:12px;color:var(--mut)}.sbfree[aria-pressed=true]{background:var(--cu);color:var(--bg);border-color:var(--cu)}.sblt{margin-left:auto;font-variant-numeric:tabular-nums}.sbit.isfree .sblt{color:var(--cu)}.sbcheck{margin:8px 2px 0}
@@ -148,6 +150,7 @@ textarea{width:100%;min-height:160px;font:13px/1.4 ui-monospace,monospace;border
 .ii.stk{grid-template-columns:minmax(0,1fr) auto}.ii.stk .shelf{font-weight:600;font-size:14px;white-space:nowrap}.ii.stk.sel{background:var(--blush)}
 .stkrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 4px 12px;background:var(--blush);border-bottom:1px solid var(--line)}.stkrow label{width:100%;margin:0;font-size:13px;color:var(--mut)}.stkrow input{width:5em;text-align:center;font-size:18px;min-height:40px}
 .sbowe{background:var(--blush);border-radius:12px;padding:10px 12px;margin:4px 0 10px;font-size:15px}
+.sbphotos .phload{width:84px;height:110px;border-radius:10px;border:1px dashed var(--line);display:grid;place-items:center;color:var(--mut)}
 .photocard{max-height:92vh;overflow:auto;width:min(760px,100vw)}.photocard img{width:100%;border-radius:10px;margin-top:10px;display:block}
 </style>
 <style>
@@ -500,10 +503,12 @@ nav button.money{margin-left:auto}
 </div>
 <div id="p-bills" hidden>
   <div class="grid2">
-    <form class="card" id="sbForm"><h3>📦 Stock received</h3>
+    <form class="card" id="sbForm"><h3 id="sbTitle">📦 Stock received</h3>
+      <div class="vbar" id="sbEditBar" hidden><span id="sbEditTxt"></span><button type="button" class="btn ghost sm" id="sbEditX">Cancel</button></div>
       <p class="note" style="margin-top:0">When a delivery comes in: photograph the supplier's invoice, fill in the details, then tick the products that came in so the shelf count goes up. The photo is saved to Google Drive ("Salon Book supplier invoices", a folder per month) for the bookkeeper.</p>
       <div class="sbphotos" id="sbPhotos"></div>
-      <label class="btn ghost sbcam" for="sbCam" id="sbCamL">📷 <span id="sbCamT">Take a photo of the invoice</span></label><input type="file" id="sbCam" accept="image/*" multiple hidden>
+      <div class="sbcams"><label class="btn ghost sbcam" for="sbCam" id="sbCamL">📷 <span id="sbCamT">Take photo of the invoice</span></label><label class="btn ghost sbcam" for="sbPick" id="sbPickL">🖼 From gallery</label></div>
+      <input type="file" id="sbCam" accept="image/*" capture="environment" hidden><input type="file" id="sbPick" accept="image/*" multiple hidden>
       <datalist id="supList"></datalist>
       <div class="two"><div><label for="sbSup">Supplier</label><input id="sbSup" list="supList" autocomplete="off" placeholder="e.g. Icon, Wella"></div><div><label for="sbNo">Invoice number</label><input id="sbNo" autocomplete="off"></div></div>
       <div class="two"><div><label for="sbDate">Invoice date</label><input id="sbDate" type="date"></div><div><label for="sbTot">Invoice total (R)</label><input id="sbTot" type="number" min="0" step="0.01" inputmode="decimal"></div></div>
@@ -1927,7 +1932,7 @@ $('stkDone').onclick = () => setStockMode(false);
 $('iList').addEventListener('keydown', e => { if (stockMode && e.target.id === 'stkIn' && e.key === 'Enter') { e.preventDefault(); saveCount(); } });
 
 /* ---------- supplier invoices: stock received, with a photo saved to Google Drive ---------- */
-let camOpen = 0, sbPhotos = [], sbItems = [], sbNoPhotoOk = false, sbOpen = '';
+let camOpen = 0, sbPhotos = [], sbItems = [], sbNoPhotoOk = false, sbOpen = '', sbEdit = '', sbOld = [], sbRemoved = [];
 const allExp = () => S.exp.concat((S.bills || []).map(b => ({ id: 'B:' + b.id, date: b.date, desc: b.supplier + (b.invNo ? ' inv ' + b.invNo : '') + (b.photos ? ' 📷' : ''), cat: b.cat || 'Salon stock', amount: b.total, pay: b.paidBy || NP, account: b.account, bill: b })));
 const billOwe = b => b.paidBy ? 0 : b.total;
 function shrinkPhoto(file) {
@@ -1945,11 +1950,14 @@ function sbLinesTotal() {
   $('sbItemsSum').textContent = n ? `Products that came in: ${n} item${n > 1 ? 's' : ''} onto the shelf${nf ? ` (🎁 ${nf} free)` : ''}` : 'Products that came in (search, tap, set qty and cost)';
   $('sbCheck').innerHTML = sbItems.length ? `Lines total <b>${R(tot)}</b>${inv ? (Math.abs(inv - tot) < 1 ? ' · matches the invoice total ✓' : ` · invoice total is ${R(inv)} (difference ${R(inv - tot)}: VAT, delivery or a price change?)`) : ` · <button type="button" class="linkish" data-sbusetot="1"><u>use as invoice total</u></button>`}` : '';
 }
+const sbEditQty = (line, code) => { const b = sbEdit && (S.bills || []).find(x => x.id === sbEdit); return b ? (b.items || []).filter(it => (it.line === 'Icon' ? 'Icon' : 'Salon') === line && it.code === code).reduce((a, it) => a + (+it.qty || 0) + (+it.free || 0), 0) : 0; };
 function renderSbForm() {
-  $('sbPhotos').innerHTML = sbPhotos.map((p, i) => `<div class="ph"><img src="${p}" alt="Invoice page ${i + 1}"><button type="button" class="x" data-sbpx="${i}" aria-label="Take page ${i + 1} off">×</button></div>`).join('');
-  $('sbCamT').textContent = sbPhotos.length ? 'Add another page' : 'Take a photo of the invoice';
+  const kept = sbOld.filter(o => !sbRemoved.includes(o.id)), pages = kept.length + sbPhotos.length;
+  $('sbPhotos').innerHTML = kept.map((o, i) => `<div class="ph">${o.src ? `<img src="${o.src}" alt="Invoice page ${i + 1}">` : '<div class="phload">…</div>'}<small>p${i + 1}</small><button type="button" class="x" data-sbox="${esc(o.id)}" aria-label="Take page ${i + 1} off">×</button></div>`).join('') +
+    sbPhotos.map((p, i) => `<div class="ph"><img src="${p}" alt="Invoice page ${kept.length + i + 1}"><small>p${kept.length + i + 1}${sbEdit ? ' new' : ''}</small><button type="button" class="x" data-sbpx="${i}" aria-label="Take page ${kept.length + i + 1} off">×</button></div>`).join('');
+  $('sbCamT').textContent = pages ? `Take photo of page ${pages + 1}` : 'Take photo of the invoice';
   sbItems = sbItems.filter(it => stockItem(it.line, it.code));
-  $('sbItems').innerHTML = sbItems.map((it, i) => { const p = stockItem(it.line, it.code), sh = shelfLeft(p, it.line) + sbItems.slice(0, i).filter(o => o.code === it.code && o.line === it.line).reduce((a, o) => a + o.qty, 0), free = +it.cost === 0; return `<div class="sbit${free ? ' isfree' : ''}"><span>${esc(p.name)}<small>${esc(it.code)} · on the shelf ${sh} → ${sh + it.qty}</small></span><button type="button" class="x" data-sbx="${i}" aria-label="Take this line off">×</button>
+  $('sbItems').innerHTML = sbItems.map((it, i) => { const p = stockItem(it.line, it.code), sh = shelfLeft(p, it.line) - sbEditQty(it.line, it.code) + sbItems.slice(0, i).filter(o => o.code === it.code && o.line === it.line).reduce((a, o) => a + o.qty, 0), free = +it.cost === 0; return `<div class="sbit${free ? ' isfree' : ''}"><span>${esc(p.name)}<small>${esc(it.code)} · on the shelf ${sh} → ${sh + it.qty}</small></span><button type="button" class="x" data-sbx="${i}" aria-label="Take this line off">×</button>
     <div class="sbq"><span class="lb">Qty</span><span class="bq"><button type="button" data-sbm="${i}" aria-label="One less">−</button><input type="number" min="0" step="1" inputmode="numeric" data-sbqty="${i}" value="${it.qty}" aria-label="Quantity"><button type="button" data-sbp="${i}" aria-label="One more">+</button></span><label class="amtl sbc">R<input type="number" min="0" step="0.01" inputmode="decimal" data-sbcost="${i}" value="${+it.cost}" aria-label="Cost each"><small>each</small></label><button type="button" class="chip sbfree" data-sbfree="${i}" aria-pressed="${free}">🎁 Free</button><b class="sblt" id="sblt${i}">${free ? 'free' : R(it.qty * it.cost)}</b></div></div>`; }).join('');
   sbLinesTotal();
   const q = norm($('sbItemQ').value.trim()), words = q.split(' ').filter(Boolean);
@@ -1977,12 +1985,13 @@ function renderBills() {
     const isFree = it => it.cost !== undefined && +it.cost === 0, n = (b.items || []).reduce((a, it) => a + (+it.qty || 0) + (+it.free || 0), 0), nf = (b.items || []).reduce((a, it) => a + (+it.free || 0) + (isFree(it) ? +it.qty || 0 : 0), 0), open = sbOpen === b.id;
     return `<div class="ord" data-sb="${esc(b.id)}"><div class="oh"><span><b>${esc(b.supplier)}</b> <span class="note">${b.invNo ? 'inv ' + esc(b.invNo) + ' · ' : ''}${esc(dshort(b.date))}</span></span><b>${R(b.total)}</b></div>
       <div class="note" style="margin-top:4px"><span class="acc ${b.account}">${b.account}</span> ${esc(b.cat || '')}${n ? ` · ${n} item${n > 1 ? 's' : ''} onto the shelf${nf ? ` (🎁 ${nf} free)` : ''}` : ''}</div>${(b.items || []).length ? `<ul class="ol">${b.items.map(it => { const p = stockItem(it.line, it.code) || {}; return `<li><span>${esc(p.name || it.code)}</span><span class="note">${+it.qty || 0} × ${isFree(it) ? '🎁 free' : it.cost !== undefined ? R(+it.cost) : ''}${+it.free ? ' + 🎁 ' + it.free + ' free' : ''}</span></li>`; }).join('')}</ul>` : ''}
-      <div class="oa">${b.paidBy ? `<span class="note">Paid ${esc(b.paidBy)}${b.paidDate ? ' on ' + esc(dshort(b.paidDate)) : ''}</span>` : '<span class="stp booked">not paid</span>'}${b.photos || b.pending ? `<button type="button" class="btn ghost sm" data-sbph="1">📷 Photo${b.photos > 1 ? 's (' + b.photos + ')' : ''}</button>` : '<span class="note">no photo</span>'}${b.paidBy ? `<button type="button" class="linkish note" data-sbunpay="1"><u>Change to not paid</u></button>` : `<button type="button" class="btn sm" data-sbpay="1">${open ? 'Close' : 'Mark paid'}</button>`}<button type="button" class="linkish note" data-sbdel="1" style="margin-left:auto"><u>Remove</u></button></div>
+      <div class="oa">${b.paidBy ? `<span class="note">Paid ${esc(b.paidBy)}${b.paidDate ? ' on ' + esc(dshort(b.paidDate)) : ''}</span>` : '<span class="stp booked">not paid</span>'}${b.photos || b.pending ? `<button type="button" class="btn ghost sm" data-sbph="1">📷 Photo${b.photos > 1 ? 's (' + b.photos + ')' : ''}</button>` : '<span class="note">no photo</span>'}${b.paidBy ? `<button type="button" class="linkish note" data-sbunpay="1"><u>Change to not paid</u></button>` : `<button type="button" class="btn sm" data-sbpay="1">${open ? 'Close' : 'Mark paid'}</button>`}<button type="button" class="btn ghost sm" data-sbedit="1">✏️ Open / fix</button><button type="button" class="linkish note" data-sbdel="1" style="margin-left:auto"><u>Remove</u></button></div>
       ${open && !b.paidBy ? `<div class="opay"><div class="arow"><input type="date" id="sbPayDate" value="${TODAY()}" aria-label="Date paid"></div><div class="arow">${S.pays.map(p => `<button type="button" class="btn sm" data-sbpaynow="${esc(p)}">${esc(p)}</button>`).join('')}</div></div>` : ''}</div>`;
   }).join('') || `<p class="note">${form.sbFilter === 'Not paid' ? 'No unpaid supplier invoices.' : 'No supplier invoices yet' + (form.sbFilter === 'This month' ? ' this month' : '') + '.'}</p>`;
 }
 $('sbCamL').addEventListener('click', () => { camOpen = Date.now(); });
-$('sbCam').onchange = async e => {
+$('sbPickL').addEventListener('click', () => { camOpen = Date.now(); });
+$('sbCam').onchange = $('sbPick').onchange = async e => {
   const files = [...e.target.files]; e.target.value = '';
   for (const f of files) { try { sbPhotos.push(await shrinkPhoto(f)); } catch (err) { toast(err.message); } }
   camOpen = 0; sbNoPhotoOk = false; if (!showMoney) setMoney(true); else renderSbForm();
@@ -1999,7 +2008,9 @@ $('goRecv').onclick = () => { mview = 'bills'; document.querySelector('#tabs [da
 $('sbForm').onclick = e => {
   const t = e.target, px = t.closest('[data-sbpx]'), ad = t.closest('[data-sbadd]'), pl = t.closest('[data-sbp]'), mi = t.closest('[data-sbm]'), x = t.closest('[data-sbx]'), fr = t.closest('[data-sbfree]');
   if (t.closest('[data-sbusetot]')) { $('sbTot').value = Math.round(sbItems.reduce((a, it) => a + it.qty * it.cost, 0) * 100) / 100; sbLinesTotal(); return; }
-  if (px) sbPhotos.splice(+px.dataset.sbpx, 1);
+  const ox = t.closest('[data-sbox]');
+  if (ox) sbRemoved.push(ox.dataset.sbox);
+  else if (px) sbPhotos.splice(+px.dataset.sbpx, 1);
   else if (ad) { const line = ad.dataset.sbl === 'Icon' ? 'Icon' : 'Salon'; sbItems.push({ code: ad.dataset.sbadd, line, qty: 1, cost: sbCostOf(line, ad.dataset.sbadd) }); $('sbItemQ').value = ''; }
   else if (pl) sbItems[+pl.dataset.sbp].qty++;
   else if (mi) { const it = sbItems[+mi.dataset.sbm]; if (it.qty > 0) it.qty--; }
@@ -2012,16 +2023,60 @@ $('sbForm').onsubmit = e => {
   e.preventDefault();
   const sup = $('sbSup').value.trim().replace(/\s+/g, ' '), tot = Math.round((parseFloat(String($('sbTot').value).replace(',', '.')) || 0) * 100) / 100;
   if (!sup || !(tot > 0)) { toast('Type the supplier and the invoice total'); return; }
+  if (sbEdit) { saveBillEdit(sup, tot); return; }
   if (!sbPhotos.length && !sbNoPhotoOk) { sbNoPhotoOk = true; toast('No photo yet. Take one, or tap Save again to save without a photo'); return; }
   const paid = form.sbPay !== NP;
   const b = { id: newId(), date: $('sbDate').value || TODAY(), supplier: sup, invNo: $('sbNo').value.trim(), total: tot, account: form.sbAcc === 'Icon' ? 'Icon' : 'Salon', cat: form.sbCat, paidBy: paid ? form.sbPay : '', paidDate: paid ? TODAY() : '', items: sbItems.filter(it => it.qty > 0).map(it => ({ code: it.code, line: it.line, qty: it.qty, cost: +it.cost })), photos: sbPhotos.length, pending: sbPhotos.length > 0, links: [], notes: '' };
   S.bills = S.bills || []; S.bills.push(b);
   queue('addBill', Object.assign({}, b, { photos: sbPhotos.map(d => ({ data: d.slice(d.indexOf(',') + 1), mime: 'image/jpeg' })) }));
   for (const it of b.items) { const p = stockItem(it.line, it.code), q = it.qty; p.start = (p.start || 0) + q; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: q, add: true }); }
-  sbPhotos = []; sbItems = []; sbNoPhotoOk = false; $('sbSup').value = ''; $('sbNo').value = ''; $('sbTot').value = ''; $('sbItemQ').value = ''; $('sbDate').value = TODAY(); form.sbPay = NP; $('sbItemsBox').open = true;
-  form.sbFilter = 'This month'; render();
+  clearSbForm(); form.sbFilter = 'This month'; render();
   toast(`${sup} invoice saved, ${R(tot)}${paid ? ' paid ' + b.paidBy : ', not paid yet'}${b.items.length ? ', shelf count updated' : ''}`, () => removeBill(b.id, true));
 };
+function clearSbForm() {
+  sbPhotos = []; sbItems = []; sbNoPhotoOk = false; sbEdit = ''; sbOld = []; sbRemoved = [];
+  $('sbSup').value = ''; $('sbNo').value = ''; $('sbTot').value = ''; $('sbItemQ').value = ''; $('sbDate').value = TODAY(); form.sbPay = NP; $('sbItemsBox').open = true;
+  $('sbEditBar').hidden = true; $('sbTitle').textContent = '📦 Stock received'; $('sbForm').querySelector('button.btn:not(.ghost):not(.sm):not(.chip)').textContent = 'Save invoice';
+}
+/* open a saved invoice in the form to check or fix it */
+async function openBill(b) {
+  clearSbForm(); sbEdit = b.id;
+  $('sbSup').value = b.supplier; $('sbNo').value = b.invNo || ''; $('sbTot').value = b.total; $('sbDate').value = b.date;
+  form.sbAcc = b.account; form.sbCat = b.cat || form.sbCat; form.sbPay = b.paidBy || NP;
+  sbItems = [];
+  for (const it of b.items || []) {
+    const line = it.line === 'Icon' ? 'Icon' : 'Salon';
+    if (+it.qty > 0) sbItems.push({ code: it.code, line, qty: +it.qty, cost: it.cost !== undefined ? +it.cost : sbCostOf(line, it.code) });
+    if (+it.free > 0) sbItems.push({ code: it.code, line, qty: +it.free, cost: 0 });
+  }
+  sbOld = Array.from({ length: b.photos || 0 }, (_, i) => ({ id: 'loading' + i, src: '' }));
+  $('sbEditBar').hidden = false; $('sbTitle').textContent = '✏️ Fix a saved invoice';
+  $('sbEditTxt').innerHTML = `<b>${esc(b.supplier)}</b>${b.invNo ? ' inv ' + esc(b.invNo) : ''}<small>Change what is wrong, then Save changes. The shelf count is corrected by the difference.</small>`;
+  $('sbForm').querySelector('button.btn:not(.ghost):not(.sm):not(.chip)').textContent = 'Save changes';
+  render(); $('sbForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (b.photos && !outbox.some(o => o.action === 'addBill' && o.data.id === b.id)) {
+    try { const r = await api('billPhoto', { id: b.id }); if (r.ok && sbEdit === b.id) { sbOld = (r.ids || []).map((id, i) => ({ id, src: r.photos[i] })); renderSbForm(); } }
+    catch (err) { if (sbEdit === b.id) { sbOld = []; renderSbForm(); toast('Could not load the saved photos (no signal). New pages can still be added.'); } }
+  } else if (b.photos) { sbOld = []; renderSbForm(); toast('Photos still uploading: fix the details now, the photos stay as they are.'); }
+}
+function saveBillEdit(sup, tot) {
+  const b = (S.bills || []).find(x => x.id === sbEdit); if (!b) { clearSbForm(); render(); return; }
+  const agg = items => { const m = {}; for (const it of items || []) { const k = (it.line === 'Icon' ? 'Icon' : 'Salon') + '|' + it.code; m[k] = (m[k] || 0) + (+it.qty || 0) + (+it.free || 0); } return m; };
+  const items = sbItems.filter(it => it.qty > 0).map(it => ({ code: it.code, line: it.line, qty: it.qty, cost: +it.cost }));
+  const before = agg(b.items), after = agg(items), paid = form.sbPay !== NP;
+  for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const d = (after[k] || 0) - (before[k] || 0); if (!d) continue;
+    const line = k.slice(0, k.indexOf('|')), code = k.slice(k.indexOf('|') + 1), p = stockItem(line, code);
+    if (p) { p.start = (p.start || 0) + d; queue('setField', { kind: line === 'Icon' ? 'icon' : 'prod', code, field: 'StartStock', value: d, add: true }); }
+  }
+  const removeIds = sbRemoved.filter(id => !/^loading/.test(id)), keptN = sbOld.filter(o => !sbRemoved.includes(o.id) && !/^loading/.test(o.id)).length;
+  const f = { date: $('sbDate').value || b.date, supplier: sup, invNo: $('sbNo').value.trim(), total: tot, account: form.sbAcc === 'Icon' ? 'Icon' : 'Salon', cat: form.sbCat, paidBy: paid ? form.sbPay : '', paidDate: paid ? (b.paidBy === form.sbPay && b.paidDate ? b.paidDate : TODAY()) : '', items };
+  const photosNow = (sbOld.some(o => /^loading/.test(o.id)) || !sbOld.length && b.photos ? b.photos - removeIds.length : keptN) + sbPhotos.length;
+  queue('updateBill', Object.assign({ id: b.id, editId: newId(), removePhotoIds: removeIds, photos: sbPhotos.map(d => ({ data: d.slice(d.indexOf(',') + 1), mime: 'image/jpeg' })) }, f));
+  Object.assign(b, f, { photos: Math.max(0, photosNow) });
+  clearSbForm(); render(); toast(`${sup} invoice updated${Object.keys(before).length || items.length ? ', shelf count corrected' : ''}`);
+}
+$('sbEditX').onclick = () => { clearSbForm(); render(); };
 function removeBill(id, quiet) {
   const b = (S.bills || []).find(x => x.id === id); if (!b) return;
   S.bills = S.bills.filter(x => x.id !== id); queue('delBill', { id });
@@ -2053,6 +2108,7 @@ $('sbList').onclick = e => {
   const t = e.target, box = t.closest('[data-sb]'); if (!box) return;
   const b = (S.bills || []).find(x => x.id === box.dataset.sb); if (!b) return;
   if (t.closest('[data-sbph]')) { showBillPhoto(b); return; }
+  if (t.closest('[data-sbedit]')) { openBill(b); return; }
   if (t.closest('[data-sbpay]')) { sbOpen = sbOpen === b.id ? '' : b.id; render(); return; }
   const pn = t.closest('[data-sbpaynow]'); if (pn) { payBill(b, pn.dataset.sbpaynow, ($('sbPayDate') || {}).value); return; }
   if (t.closest('[data-sbunpay]')) { payBill(b, '', ''); return; }
