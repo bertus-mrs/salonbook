@@ -718,7 +718,8 @@ const accOf = e => e.account === 'Icon' ? 'Icon' : 'Salon';
 const itemOf = (r, c) => r.kind === 'svc' ? svcBy(c) : lineOf(r) === 'Icon' ? iconBy(c) : prodBy(c);
 const isQuick = c => /^X:/.test(String(c));
 const codeTxt = c => isQuick(c) ? 'ITEM' : c;
-const nameOf = (r, c) => isQuick(c) ? String(c).slice(2) : (itemOf(r, c) || {}).name || (c === 'DELIVERY' ? 'Delivery fee' : c);
+const isBal = r => r.codes[0] === 'BALBF'; /* opening balance brought forward from before the app: owed money, not a sale */
+const nameOf = (r, c) => isQuick(c) ? String(c).slice(2) : (itemOf(r, c) || {}).name || (c === 'DELIVERY' ? 'Delivery fee' : c === 'BALBF' ? 'Balance brought forward' : c);
 const ICON_BUY = 0.75; /* she buys Icon stock at trade less 25% */
 const costOf = r => r.codes[0] === 'DELIVERY' ? 0 : ((itemOf(r, r.codes[0]) || {}).cost || 0) * (lineOf(r) === 'Icon' ? ICON_BUY : 1);
 const codeCls = r => r.kind === 'svc' ? '' : lineOf(r) === 'Icon' ? ' i' : ' p';
@@ -885,7 +886,7 @@ function iconList() {
     if (!list.length) head = '<p class="note" style="margin:8px 0">Nothing matches that.' + (bulkSelling ? '' : ' Use + Quick item for a one-off.') + '</p>';
   } else if (br === FAV) {   /* pinned first, then her best sellers */
     const pick = k => { const [L, c] = k.split('|'); const p = L === 'Icon' ? iconBy(c) : prodBy(c); return p && (L === 'Icon' ? act(p) : exOn(p)) ? (L === 'Icon' ? ic(p) : ex(p)) : null; };
-    const cnt = {}; for (const r of S.sales) if (r.kind === 'prod' && !isQuick(r.codes[0]) && r.codes[0] !== 'DELIVERY') { const k = lineOf(r) + '|' + r.codes[0]; cnt[k] = (cnt[k] || 0) + (r.qty || 1); }
+    const cnt = {}; for (const r of S.sales) if (r.kind === 'prod' && !isQuick(r.codes[0]) && r.codes[0] !== 'DELIVERY' && !isBal(r)) { const k = lineOf(r) + '|' + r.codes[0]; cnt[k] = (cnt[k] || 0) + (r.qty || 1); }
     const keys = [...F, ...Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).filter(k => !F.has(k))];
     list = keys.map(pick).filter(Boolean).slice(0, Math.max(15, F.size));
     head = list.length ? '' : '<p class="note" style="margin:8px 0">Tap ☆ on any product to pin it here. Her best sellers show up here by themselves too.</p>';
@@ -1637,6 +1638,30 @@ function invoicePDF(rec, lines) {
 
   /* sections */
   const cols = [M + 3 * MM, W - M - 62 * MM, W - M - 33 * MM, W - M - 3 * MM];
+
+  /* outstanding balance: this client's earlier unpaid lines (opening balance, older invoices) up to the invoice date */
+  const inThis = new Set(lines.map(x => x.id)), invDay = String(rec.date).slice(0, 10);
+  const prevLines = rec.clientId ? S.sales.filter(x => x.clientId === rec.clientId && !inThis.has(x.id) && String(x.date).slice(0, 10) <= invDay && owingOf(x) > 0) : [];
+  const prev = Math.round(prevLines.reduce((a, x) => a + owingOf(x), 0) * 100) / 100;
+  const thisDue = Math.round(lines.reduce((a, x) => a + owingOf(x), 0) * 100) / 100;
+  if (prev > 0) {
+    RR(M, y - 6.2 * MM, W - 2 * M, 10 * MM, 2 * MM, LAVBG);
+    T(cols[0], y, 'Outstanding balance', 'C', 700, 10.5, INK);
+    c.font = '700 10.5px IHC, Georgia, serif'; T(cols[0] + c.measureText('Outstanding balance').width + 3 * MM, y, 'brought forward', 'Q', 500, 8, GREY);
+    T(cols[3], y, 'AMOUNT', 'Q', 500, 7.5, GREY, 'right');
+    y += 11 * MM;
+    T(cols[0], y, 'Unpaid balance from previous invoices', 'Q', 500, 9.5, INK); T(cols[3], y, money(prev), 'Q', 500, 9.5, INK, 'right');
+    y += 7 * MM; Ln(M + 3 * MM, y - 4 * MM, W - M - 3 * MM, y - 4 * MM, RULE, 0.4);
+    const RED = '#c02626', PINK = '#fdecec', ship = lines.some(x => lineOf(x) === 'Icon');
+    const head = ship ? 'PAYMENT REQUIRED BEFORE DELIVERY' : 'PREVIOUS BALANCE OUTSTANDING';
+    const body = !ship ? `Please settle the outstanding balance of ${money(prev)} together with this invoice.`
+      : thisDue > 0 ? `The outstanding balance of ${money(prev)} must be paid in full before this order (${money(thisDue)}) can be delivered.`
+      : `The outstanding balance of ${money(prev)} must be paid in full before this order can be delivered.`;
+    RR(M, y - 1 * MM, W - 2 * M, 16 * MM, 2 * MM, PINK); RR(M, y - 1 * MM, 1.6 * MM, 16 * MM, 0.8 * MM, RED);
+    T(M + 5 * MM, y + 4.6 * MM, head, 'Q', 700, 8, RED);
+    T(M + 5 * MM, y + 10.4 * MM, fit(body, W - 2 * M - 9 * MM, 'Q', 700, 8.8), 'Q', 700, 8.8, RED);
+    y += 15 * MM + 12 * MM;
+  }
   const secHead = (title, sub) => {
     RR(M, y - 6.2 * MM, W - 2 * M, 10 * MM, 2 * MM, LAVBG);
     T(cols[0], y, title, 'C', 700, 10.5, INK);
@@ -1674,16 +1699,22 @@ function invoicePDF(rec, lines) {
   const pays = Object.entries(pm).map(([k, a]) => ({ by: k.split('|')[0], d: k.split('|')[1], a }));
   const total = lines.reduce((a, x) => a + x.amount, 0), paid = pays.reduce((a, p) => a + p.a, 0), bal = Math.round((total - paid) * 100) / 100;
   const banks = parts.map(([L, title]) => [title, String(iv[L] || BANK(L) || '').split(/\n/).map(x => x.trim()).filter(Boolean)]);
-  const needPay = 10 * MM + banks.reduce((a, b) => a + 7.4 * MM + b[1].length * 4.2 * MM, 0) + 6 * MM, needTot = (pays.length + 1) * 6.5 * MM + 12 * MM;
+  const needPay = 6 * MM + banks.reduce((a, b) => a + 7.4 * MM + b[1].length * 4.2 * MM, 0) + 2 * MM, needTot = (pays.length + 1) * 6.5 * MM + 12 * MM + (prev > 0 ? 10 * MM : 0);
+  const due = Math.round((bal + prev) * 100) / 100;
   if (y + Math.max(needPay, needTot) > LIMIT + 8 * MM) contPage();
 
   /* totals (right) */
   const bx = W - M - 78 * MM; let ty = y;
-  T(bx + 4 * MM, ty, 'Total', 'Q', 700, 11, INK); T(W - M - 3 * MM, ty, money(total), 'Q', 700, 11, INK, 'right'); ty += 6.5 * MM;
+  if (prev > 0) {
+    T(bx + 4 * MM, ty, 'Previous balance', 'Q', 500, 9.5, GREY); T(W - M - 3 * MM, ty, money(prev), 'Q', 500, 9.5, GREY, 'right'); ty += 5.6 * MM;
+    T(bx + 4 * MM, ty, 'This invoice', 'Q', 500, 9.5, GREY); T(W - M - 3 * MM, ty, money(total), 'Q', 500, 9.5, GREY, 'right'); ty += 3.6 * MM;
+    Ln(bx + 4 * MM, ty, W - M - 3 * MM, ty, RULE, 0.6); ty += 6.6 * MM;
+  }
+  T(bx + 4 * MM, ty, 'Total', 'Q', 700, 11, INK); T(W - M - 3 * MM, ty, money(total + prev), 'Q', 700, 11, INK, 'right'); ty += 6.5 * MM;
   for (const p of pays) { T(bx + 4 * MM, ty, `Paid (${p.by}, ${shortD(p.d)})`, 'Q', 500, 9, GREY); T(W - M - 3 * MM, ty, '- ' + money(p.a), 'Q', 500, 9.5, INK, 'right'); ty += 6.5 * MM; }
-  RR(bx, ty - 5.5 * MM, 78 * MM, 11 * MM, 2 * MM, bal > 0 ? INK : LAV);
-  T(bx + 4 * MM, ty + 1.3 * MM, bal > 0 ? 'Balance due' : 'Paid in full', 'Q', 700, 10.5, '#fff');
-  T(W - M - 3 * MM, ty + 1.3 * MM, money(Math.max(bal, 0)), 'Q', 700, 12, '#fff', 'right');
+  RR(bx, ty - 5.5 * MM, 78 * MM, 11 * MM, 2 * MM, due > 0 ? INK : LAV);
+  T(bx + 4 * MM, ty + 1.3 * MM, due > 0 ? 'Balance due' : 'Paid in full', 'Q', 700, 10.5, '#fff');
+  T(W - M - 3 * MM, ty + 1.3 * MM, money(Math.max(due, 0)), 'Q', 700, 12, '#fff', 'right');
 
   /* how to pay (left) */
   let py = y; T(M, py, 'HOW TO PAY', 'Q', 500, 7.5, LAV); py += 6 * MM;
@@ -1838,12 +1869,13 @@ function orderHtml(o) {
   const invs = invsOn(o.lines), done = invoicedIds(), open = bulkOpen === o.k;
   const st = o.owe <= 0 ? '<span class="note">Paid</span>' : o.paid > 0 ? `<span class="stp part">owes ${M(o.owe)}</span>` : '<span class="stp booked">not paid</span>';
   const pay = open && o.owe > 0 ? `<div class="opay"><div class="arow"><label class="amtl" style="font-size:18px">R<input type="number" id="bpAmt" min="0" step="1" inputmode="decimal" value="${Math.round(o.owe * 100) / 100}" aria-label="Amount paid"></label><input type="date" id="bpDate" value="${TODAY()}" aria-label="Date paid"></div><div class="arow">${S.pays.map(p => `<button type="button" class="btn sm" data-bpaynow="${esc(p)}">${esc(p)}</button>`).join('')}</div><p class="note" style="margin:0">Still owes ${M(o.owe)}. For a part payment change the amount first.</p></div>` : '';
-  return `<div class="ord" data-ok="${esc(o.k)}"><div class="oh"><span><b>Order ${o.n}</b> <span class="note">${esc(dshort(o.date))} ${esc(o.date.slice(0, 4))}</span></span><b>${M(o.tot)}</b></div>
-    <ul class="ol">${o.lines.map(x => `<li><span>${esc(nameOf(x, x.codes[0]))}${x.codes[0] === 'DELIVERY' ? '' : ' <span class="note">x' + (x.qty || 1) + '</span>'}</span><span>${M(x.amount)}</span></li>`).join('')}</ul>
-    <div class="oa">${st}${invs.map(no => `<button type="button" class="btn ghost sm" data-breinv="${esc(no)}">${esc(no)} PDF</button>`).join('')}${o.lines.some(x => !done.has(x.id)) ? `<button type="button" class="btn ghost sm" data-binv="1">${invs.length ? 'Invoice the rest' : 'Make invoice'}</button>` : ''}${o.owe > 0 ? `<button type="button" class="btn sm" data-bpay="1">${open ? 'Close' : 'Take payment'}</button>` : ''}<button type="button" class="linkish note" data-bdel="1" style="margin-left:auto"><u>Remove order</u></button></div>${pay}</div>`;
+  const bal = o.lines.every(isBal);
+  return `<div class="ord" data-ok="${esc(o.k)}"><div class="oh"><span><b>${bal ? 'Balance brought forward' : 'Order ' + o.n}</b> <span class="note">${esc(dshort(o.date))} ${esc(o.date.slice(0, 4))}</span></span><b>${M(o.tot)}</b></div>
+    <ul class="ol">${o.lines.map(x => `<li><span>${esc(nameOf(x, x.codes[0]))}${x.codes[0] === 'DELIVERY' || isBal(x) ? '' : ' <span class="note">x' + (x.qty || 1) + '</span>'}</span><span>${M(x.amount)}</span></li>`).join('')}</ul>
+    <div class="oa">${st}${invs.map(no => `<button type="button" class="btn ghost sm" data-breinv="${esc(no)}">${esc(no)} PDF</button>`).join('')}${!bal && o.lines.some(x => !done.has(x.id)) ? `<button type="button" class="btn ghost sm" data-binv="1">${invs.length ? 'Invoice the rest' : 'Make invoice'}</button>` : ''}${o.owe > 0 ? `<button type="button" class="btn sm" data-bpay="1">${open ? 'Close' : 'Take payment'}</button>` : ''}<button type="button" class="linkish note" data-bdel="1" style="margin-left:auto"><u>Remove order</u></button></div>${pay}</div>`;
 }
 function renderBulk() {
-  const list = bulkClients().map(c => { const os = bulkOrders(c); return { c, n: os.length, last: os[0] ? os[0].date : '', owe: os.reduce((a, o) => a + o.owe, 0) }; })
+  const list = bulkClients().map(c => { const os = bulkOrders(c); return { c, n: os.filter(o => !o.lines.every(isBal)).length, last: os[0] ? os[0].date : '', owe: os.reduce((a, o) => a + o.owe, 0) }; })
     .sort((a, b) => b.last.localeCompare(a.last) || fullName(a.c).localeCompare(fullName(b.c)));
   $('bList').innerHTML = list.map(x => `<button type="button" class="ci" data-bid="${esc(x.c.id)}" aria-current="${x.c.id === bulkSel}"><span><b>${esc(fullName(x.c))}</b><small>${x.n} order${x.n === 1 ? '' : 's'}${x.last ? ' · last ' + esc(dshort(x.last)) : ''}</small></span><span class="amt">${x.owe > 0 ? 'owes ' + M(x.owe) : ''}</span></button>`).join('') || '<p class="note" style="margin:10px 2px">No bulk customers yet. Tap + New salon to add the first one.</p>';
   if (bulkSel === 'NEW') { $('bDetail').innerHTML = `<h2>New bulk customer</h2>${bulkForm({ name: '', phone: '', notes: '' })}<div class="nrow" style="margin-top:12px"><button type="button" class="btn" id="bAdd">Add salon</button><button type="button" class="linkish" id="bAddCancel">Cancel</button></div>`; return; }
@@ -1853,11 +1885,12 @@ function renderBulk() {
     $('bDetail').innerHTML = `<div class="chead"><div><h2>New order</h2><p class="note" style="margin:2px 0 0">for <b>${esc(fullName(c))}</b> · trade prices filled in, change a price in the basket if needed</p></div><button type="button" class="btn ghost sm" id="bCancel">Cancel</button></div><label for="bDate">Order date</label><input type="date" id="bDate" value="${esc(bulkDate)}" style="width:auto">`;
     renderIconForm(); return;
   }
-  const os = bulkOrders(c), tot = os.reduce((a, o) => a + o.tot, 0), owe = os.reduce((a, o) => a + o.owe, 0);
+  const os = bulkOrders(c), buys = os.filter(o => !o.lines.every(isBal)), tot = buys.reduce((a, o) => a + o.tot, 0), owe = os.reduce((a, o) => a + o.owe, 0);
   $('bDetail').innerHTML = `<div class="chead"><div><h2>${esc(fullName(c))}</h2><p class="note">${c.phone ? `<a href="tel:${esc(fmtPhone(c.phone).replace(/\s/g, ''))}">${esc(fmtPhone(c.phone))}</a> · ` : ''}bulk customer since ${esc(dshort(c.created || TODAY()))}</p>${c.address ? `<p class="note" style="white-space:pre-line;margin-top:4px">🚚 ${esc(c.address)}</p>` : ''}</div><button type="button" class="btn" id="bSellBtn">+ New order</button></div>
     ${c.notes ? `<div class="cnote">${esc(c.notes)}</div>` : ''}
-    <div class="stats"><div><small>Orders</small><b>${os.length}</b></div><div><small>Total bought</small><b>${M(tot)}</b></div><div><small>Still owes</small><b${owe > 0 ? ' style="color:var(--berry)"' : ''}>${M(owe)}</b></div></div>
+    <div class="stats"><div><small>Orders</small><b>${buys.length}</b></div><div><small>Total bought</small><b>${M(tot)}</b></div><div><small>Still owes</small><b${owe > 0 ? ' style="color:var(--berry)"' : ''}>${M(owe)}</b></div></div>
     <details${c.phone && c.address ? '' : ' open'}><summary class="note" style="cursor:pointer">${c.phone && c.address ? 'Edit details' : 'Add ' + [!c.phone && 'phone number', !c.address && 'delivery address'].filter(Boolean).join(' and ')}</summary>${bulkForm(c)}<button type="button" class="btn" id="bSave" style="margin-top:10px">Save</button></details>
+    <details><summary class="note" style="cursor:pointer">Add a balance brought forward (money owed from before Salon Book)</summary><div class="bform"><div class="arow"><label class="amtl" style="font-size:18px">R<input type="number" id="bBalAmt" min="0" step="0.01" inputmode="decimal" placeholder="0" aria-label="Amount owed"></label><input type="date" id="bBalDate" value="${addDays(TODAY(), -1)}" aria-label="Owed since"></div><p class="note" style="margin:4px 0 8px">It shows on her account as owed, prints on her next invoices as an outstanding balance, and is not counted as a sale.</p><button type="button" class="btn" id="bBalAdd">Add balance</button></div></details>
     <h3 style="margin:18px 0 4px">Orders</h3>
     ${os.map(orderHtml).join('') || '<p class="note">No orders yet. Tap + New order to ring up the first one.</p>'}`;
 }
@@ -1881,6 +1914,12 @@ $('bDetail').onclick = e => {
   }
   const c = clientById(bulkSel); if (!c) return;
   if (t.id === 'bSellBtn') { startBulkSale(); return; }
+  if (t.id === 'bBalAdd') {
+    const amt = Math.round((parseFloat(String($('bBalAmt').value).replace(',', '.')) || 0) * 100) / 100, d = $('bBalDate').value || TODAY();
+    if (!(amt > 0)) { toast('Type the amount she still owes'); return; }
+    const r = { id: newId(), date: d, time: '00:00', kind: 'prod', client: fullName(c), stylist: '', codes: ['BALBF'], qty: 1, amount: amt, pay: '', notes: 'Balance brought forward', clientId: c.id, line: 'Icon' };
+    addSale(r); render(); toast(`${R(amt)} balance brought forward added for ${fullName(c)}`, () => removeSale(r.id)); return;
+  }
   if (t.id === 'bCancel') { endBulkSale(); render(); return; }
   if (t.id === 'bSave') { const f = readBulkForm(); if (!f) return; Object.assign(c, f); queue('updateClient', { id: c.id, ...f }); render(); toast('Saved'); return; }
   const ri = t.closest('[data-breinv]');
