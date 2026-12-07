@@ -139,6 +139,10 @@ textarea{width:100%;min-height:160px;font:13px/1.4 ui-monospace,monospace;border
 .bform{display:grid;gap:4px}
 /* supplier invoices */
 .sbphotos{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.sbphotos .ph{position:relative}.sbphotos img{width:84px;height:110px;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block}.sbphotos .x{position:absolute;top:-8px;right:-8px;background:var(--card);border:1px solid var(--line);border-radius:50%;width:28px;height:28px;min-height:0;padding:0}
+.cropcard{padding:12px 12px max(14px,env(safe-area-inset-bottom))}.cropcard h3{margin:2px 4px 8px}
+#cropWrap{background:#111;border-radius:12px;overflow:hidden;touch-action:none}#cropCv{display:block;width:100%;touch-action:none;cursor:crosshair}
+.croprow{display:flex;gap:8px;margin:10px 0 0;flex-wrap:wrap}.croprow .btn{flex:1}
+.cropenh{display:flex;align-items:center;gap:10px;margin:10px 4px 0;font-size:15px;color:var(--ink)}.cropenh input{width:22px;height:22px;min-height:0;margin:0}
 .sbcams{display:grid;grid-template-columns:2fr 1fr;gap:8px}.sbcams .sbcam{margin:4px 0 6px}
 .sbphotos .ph small{position:absolute;left:4px;bottom:4px;background:#000a;color:#fff;font-size:11px;border-radius:6px;padding:1px 5px}
 .sbcam{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;font-size:16px;cursor:pointer;margin:4px 0 6px}
@@ -555,6 +559,13 @@ nav button.money{margin-left:auto}
 </section>
 <div class="panel" id="remPanel" hidden><div class="card" id="remCard"></div></div>
 <div class="panel" id="invPanel" hidden><div class="card" id="invCard"></div></div>
+<div class="panel" id="cropPanel" hidden><div class="card cropcard"><h3 id="cropT">✂️ Straighten the invoice</h3>
+  <div id="cropWrap"><canvas id="cropCv"></canvas></div>
+  <p class="note" id="cropNote" style="margin:8px 4px 0">The app found the page. If a corner is off, drag the dot onto the invoice’s corner.</p>
+  <div class="croprow"><button type="button" class="btn ghost sm" id="cRot">↻ Rotate</button><button type="button" class="btn ghost sm" id="cAuto">✨ Auto</button><button type="button" class="btn ghost sm" id="cFull">⬜ Whole photo</button></div>
+  <label class="cropenh"><input type="checkbox" id="cEnh" checked> Sharpen contrast (faded print)</label>
+  <div class="croprow"><button type="button" class="btn ghost" id="cCancel">Cancel</button><button type="button" class="btn" id="cUse" style="flex:2">Use photo ✓</button></div>
+</div></div>
 <div class="panel" id="photoPanel" hidden><div class="card photocard" id="photoCard"></div></div>
 <footer class="brandby">Salon Book · by Bosman <i>&amp;</i> Co.</footer>
 </main>
@@ -1991,10 +2002,313 @@ function renderBills() {
 }
 $('sbCamL').addEventListener('click', () => { camOpen = Date.now(); });
 $('sbPickL').addEventListener('click', () => { camOpen = Date.now(); });
-$('sbCam').onchange = $('sbPick').onchange = async e => {
+/* ---- auto-crop: same page-finding and straightening engine as the petty cash app ---- */
+function solveLinear(A, b) {
+  const n = b.length, M = A.map((row, i) => row.concat([b[i]]));
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    const tmp = M[c]; M[c] = M[p]; M[p] = tmp;
+    const d = M[c][c];
+    if (Math.abs(d) < 1e-12) return null;
+    for (let k = c; k <= n; k++) M[c][k] /= d;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const fct = M[r][c];
+      if (fct) for (let k = c; k <= n; k++) M[r][k] -= fct * M[c][k];
+    }
+  }
+  return M.map(r => r[n]);
+}
+/** 3x3 homography (flat, 9 values) that maps from[i] -> to[i]. */
+function homography(from, to) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const x = from[i][0], y = from[i][1], u = to[i][0], v = to[i][1];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  const h = solveLinear(A, b);
+  return h ? h.concat([1]) : null;
+}
+function applyH(H, x, y) { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]; }
+function quadSize(q) { const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]); return { w: Math.max(d(q[0], q[1]), d(q[3], q[2])), h: Math.max(d(q[0], q[3]), d(q[1], q[2])) }; }
+/** q = [TL, TR, BR, BL] in source pixels. Returns RGBA of the straightened ow x oh image. */
+function warpQuad(src, sw, sh, q, ow, oh) {
+  const H = homography([[0, 0], [ow - 1, 0], [ow - 1, oh - 1], [0, oh - 1]], q);
+  const out = new Uint8ClampedArray(ow * oh * 4);
+  if (!H) return out;
+  for (let y = 0; y < oh; y++) {
+    for (let x = 0; x < ow; x++) {
+      const w = H[6] * x + H[7] * y + H[8];
+      let sx = (H[0] * x + H[1] * y + H[2]) / w, sy = (H[3] * x + H[4] * y + H[5]) / w;
+      if (sx < 0) sx = 0; if (sy < 0) sy = 0; if (sx > sw - 1) sx = sw - 1; if (sy > sh - 1) sy = sh - 1;
+      const x0 = sx | 0, y0 = sy | 0, x1 = Math.min(x0 + 1, sw - 1), y1 = Math.min(y0 + 1, sh - 1), fx = sx - x0, fy = sy - y0;
+      const i00 = (y0 * sw + x0) * 4, i10 = (y0 * sw + x1) * 4, i01 = (y1 * sw + x0) * 4, i11 = (y1 * sw + x1) * 4, o = (y * ow + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const top = src[i00 + c] + (src[i10 + c] - src[i00 + c]) * fx;
+        const bot = src[i01 + c] + (src[i11 + c] - src[i01 + c]) * fx;
+        out[o + c] = top + (bot - top) * fy;
+      }
+      out[o + 3] = 255;
+    }
+  }
+  return out;
+}
+function toGray(data, w, h) { const g = new Uint8Array(w * h); for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (data[j] * 0.299 + data[j + 1] * 0.587 + data[j + 2] * 0.114) | 0; return g; }
+function otsu(g) {
+  const hist = new Array(256).fill(0); for (let i = 0; i < g.length; i++) hist[g[i]]++;
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sumB = 0, wB = 0, best = 0, th = 128;
+  for (let i = 0; i < 256; i++) {
+    wB += hist[i]; if (!wB) continue;
+    const wF = g.length - wB; if (!wF) break;
+    sumB += i * hist[i];
+    const mB = sumB / wB, mF = (sum - sumB) / wF, between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; th = i; }
+  }
+  return th;
+}
+/** Guess the slip's 4 corners: largest bright area on a darker background. Falls back to a small inset. */
+function guessCorners(g, w, h) {
+  const fallback = () => { const ix = w * 0.04, iy = h * 0.04; return [[ix, iy], [w - ix, iy], [w - ix, h - iy], [ix, h - iy]]; };
+  const th = otsu(g), n = w * h;
+  const label = new Uint8Array(n), stack = new Int32Array(n);
+  let best = null;
+  for (let s = 0; s < n; s++) {
+    if (label[s] || g[s] <= th) continue;
+    let sp = 0, count = 0; stack[sp++] = s; label[s] = 1;
+    let tl = [0, 0, Infinity], tr = [0, 0, -Infinity], br = [0, 0, -Infinity], bl = [0, 0, Infinity];
+    let minx = w, maxx = 0, miny = h, maxy = 0;
+    while (sp) {
+      const p = stack[--sp], x = p % w, y = (p / w) | 0; count++;
+      const a = x + y, b = x - y;
+      if (a < tl[2]) tl = [x, y, a]; if (a > br[2]) br = [x, y, a];
+      if (b > tr[2]) tr = [x, y, b]; if (b < bl[2]) bl = [x, y, b];
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      if (x > 0 && !label[p - 1] && g[p - 1] > th) { label[p - 1] = 1; stack[sp++] = p - 1; }
+      if (x < w - 1 && !label[p + 1] && g[p + 1] > th) { label[p + 1] = 1; stack[sp++] = p + 1; }
+      if (y > 0 && !label[p - w] && g[p - w] > th) { label[p - w] = 1; stack[sp++] = p - w; }
+      if (y < h - 1 && !label[p + w] && g[p + w] > th) { label[p + w] = 1; stack[sp++] = p + w; }
+    }
+    if (!best || count > best.count) best = { count, tl, tr, br, bl, minx, maxx, miny, maxy };
+  }
+  if (!best || best.count < n * 0.06) return fallback();
+  const touches = (best.minx <= 1) + (best.maxx >= w - 2) + (best.miny <= 1) + (best.maxy >= h - 2);
+  if (touches >= 3 && best.count > n * 0.6) return fallback(); // background is the bright part
+  return [best.tl, best.tr, best.br, best.bl].map(p => [p[0] + 0.5, p[1] + 0.5]);
+}
+/** Stretch contrast on luminance (keeps pen colours). Faded thermal slips become readable. */
+function enhance(data) {
+  const hist = new Uint32Array(256), n = data.length / 4;
+  for (let j = 0; j < data.length; j += 4) hist[(data[j] * 0.299 + data[j + 1] * 0.587 + data[j + 2] * 0.114) | 0]++;
+  let lo = 0, hi = 255, acc = 0;
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * 0.01) { lo = i; break; } }
+  acc = 0;
+  for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.03) { hi = i; break; } }
+  if (hi - lo < 30) return;
+  const sc = 255 / (hi - lo);
+  for (let j = 0; j < data.length; j += 4) for (let c = 0; c < 3; c++) data[j + c] = (data[j + c] - lo) * sc;
+}
+/** Find a document page by its long straight edges (Hough transform on the gradient).
+    Each side takes the outermost strong line; a side with no edge (page runs off the photo) uses the photo border.
+    Returns [TL, TR, BR, BL] in the small image's pixels, or null if no believable page. */
+function findPage(g, w, h, b) {
+  const n = w * h;
+  const gx = new Float32Array(n), gy = new Float32Array(n), mag = new Float32Array(n);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, a = b[i - w - 1], bb = b[i - w], c = b[i - w + 1], d = b[i - 1], f = b[i + 1], gg = b[i + w - 1], hh = b[i + w], k = b[i + w + 1];
+    gx[i] = (c + 2 * f + k) - (a + 2 * d + gg); gy[i] = (gg + 2 * hh + k) - (a + 2 * bb + c); mag[i] = Math.hypot(gx[i], gy[i]);
+  }
+  const srt = Float32Array.from(mag).sort(), th = Math.max(16, srt[Math.floor(n * 0.85)]);
+  const D = Math.ceil(Math.hypot(w, h)), NR = 2 * D + 1, TH = 180, acc = new Float32Array(TH * NR);
+  const cs = new Float64Array(TH), sn = new Float64Array(TH);
+  for (let k = 0; k < TH; k++) { const a = (k - 90) * Math.PI / 180; cs[k] = Math.cos(a); sn[k] = Math.sin(a); }
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+    const i = y * w + x; if (mag[i] < th) continue;
+    let deg = Math.round(Math.atan2(gy[i], gx[i]) * 180 / Math.PI); // line normal = gradient direction
+    for (let dk = -3; dk <= 3; dk++) {
+      let dd = deg + dk; while (dd < -90) dd += 180; while (dd >= 90) dd -= 180;
+      const k = dd + 90; acc[k * NR + Math.round(x * cs[k] + y * sn[k]) + D] += 1;
+    }
+  }
+  const seg = (k, rho) => { // end points of the line inside the image
+    const c = cs[k], s = sn[k], p = [];
+    if (Math.abs(s) > 1e-6) for (const x of [0, w - 1]) { const y = (rho - x * c) / s; if (y >= -0.5 && y <= h - 0.5) p.push([x, y]); }
+    if (Math.abs(c) > 1e-6) for (const y of [0, h - 1]) { const x = (rho - y * s) / c; if (x >= -0.5 && x <= w - 0.5) p.push([x, y]); }
+    if (p.length < 2) return null;
+    let bl = -1, m = null, m2 = null; for (let i = 0; i < p.length; i++) for (let j = i + 1; j < p.length; j++) { const l = Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]); if (l > bl) { bl = l; m = [(p[i][0] + p[j][0]) / 2, (p[i][1] + p[j][1]) / 2]; m2 = [p[i], p[j]]; } }
+    return { len: bl, mx: m[0], my: m[1], a: m2[0], b: m2[1] };
+  };
+  function pick(side) {
+    const hz = side === 'T' || side === 'B', span = hz ? w : h, out = [];
+    for (let k = 0; k < TH; k++) {
+      const deg = k - 90, ang = Math.min(Math.abs(deg), 180 - Math.abs(deg)); // 0 = vertical line, 90 = horizontal line
+      if (hz ? ang < 65 : ang > 25) continue;
+      for (let r = 0; r < NR; r++) {
+        let v = acc[k * NR + r]; if (v < span * 0.2) continue;
+        // merge 3 neighbouring rho bins (edge spread)
+        v = Math.max(v, (acc[k * NR + r - 1] || 0) + v * 0.5);
+        const L = seg(k, r - D); if (!L || L.len < span * 0.5) continue;
+        const pos = hz ? L.my / h : L.mx / w;
+        if ((side === 'T' || side === 'L') ? pos > 0.42 : pos < 0.58) continue;
+        if (v / L.len < 0.22) continue;
+        const st = stepScore(b, w, h, L.a, L.b);
+        if (st >= 8) out.push({ k, r, s: v / L.len, st, pos });
+      }
+    }
+    if (!out.length) return null;
+    out.sort((a, c) => c.st * Math.min(1, c.s * 2) - a.st * Math.min(1, a.s * 2));
+    return out[0];
+  }
+  const line = (deg, rho) => ({ k: deg + 90, r: Math.round(rho) + D });
+  const S = { T: pick('T') || line(-90, 0), B: pick('B') || line(-90, -(h - 1)), L: pick('L') || line(0, 0), R: pick('R') || line(0, w - 1) };
+  const found = ['T', 'B', 'L', 'R'].filter(s => S[s].s !== undefined).length;
+  if (found < 2) return null;
+  const X = (A, B) => { const d = cs[A.k] * sn[B.k] - cs[B.k] * sn[A.k]; if (Math.abs(d) < 1e-9) return null; const c1 = A.r - D, c2 = B.r - D; return [(c1 * sn[B.k] - c2 * sn[A.k]) / d, (cs[A.k] * c2 - cs[B.k] * c1) / d]; };
+  const q = [X(S.T, S.L), X(S.T, S.R), X(S.B, S.R), X(S.B, S.L)];
+  if (q.some(p => !p || p[0] < -w * 0.1 || p[0] > w * 1.1 || p[1] < -h * 0.1 || p[1] > h * 1.1)) return null;
+  const cl = q.map(p => [Math.max(0, Math.min(w, p[0])), Math.max(0, Math.min(h, p[1]))]);
+  let area = 0; for (let i = 0; i < 4; i++) { const a = cl[i], c = cl[(i + 1) % 4]; area += a[0] * c[1] - c[0] * a[1]; }
+  if (Math.abs(area) / 2 < w * h * 0.2) return null;
+  for (let i = 0; i < 4; i++) { const a = cl[i], m = cl[(i + 1) % 4], c = cl[(i + 2) % 4]; if ((m[0] - a[0]) * (c[1] - m[1]) - (m[1] - a[1]) * (c[0] - m[0]) <= 0) return null; }
+  return cl;
+}
+
+/** 5x5 box blur of the grey image. */
+function blur5(g, w, h) {
+  const t = new Float32Array(w * h), b = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let d = -2; d <= 2; d++) { const xx = x + d; if (xx >= 0 && xx < w) { s += g[y * w + xx]; c++; } } t[y * w + x] = s / c; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let d = -2; d <= 2; d++) { const yy = y + d; if (yy >= 0 && yy < h) { s += t[yy * w + x]; c++; } } b[y * w + x] = s / c; }
+  return b;
+}
+/** How strongly brightness steps across the segment p1-p2 (a page edge steps; a printed line or text does not). */
+function stepScore(b, w, h, p1, p2) {
+  const L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]); if (L < 4) return 0;
+  const nx = -(p2[1] - p1[1]) / L, ny = (p2[0] - p1[0]) / L, N = 48, diffs = [];
+  for (let i = 1; i < N; i++) {
+    const x = p1[0] + (p2[0] - p1[0]) * i / N, y = p1[1] + (p2[1] - p1[1]) * i / N;
+    let best = 0;
+    for (const o of [3, 5, 7]) { // a little tolerance for where exactly the edge sits
+      const ax = Math.round(x + nx * o), ay = Math.round(y + ny * o), bx = Math.round(x - nx * o), by = Math.round(y - ny * o);
+      if (ax < 0 || ay < 0 || ax >= w || ay >= h || bx < 0 || by < 0 || bx >= w || by >= h) continue;
+      const d = b[ay * w + ax] - b[by * w + bx]; if (Math.abs(d) > Math.abs(best)) best = d;
+    }
+    diffs.push(best);
+  }
+  if (diffs.length < N / 3) return 0;
+  const mean = diffs.reduce((a, d) => a + d, 0) / diffs.length, sg = Math.sign(mean);
+  const cons = diffs.filter(d => d * sg > 6).length / diffs.length;
+  return Math.abs(mean) * cons;
+}
+/** Score a quad by its weakest edge that is not the photo border (a real page steps on every visible edge). 0 if every edge is the border. */
+function quadScore(b, w, h, q) {
+  let s = Infinity, c = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], e = q[(i + 1) % 4], onB = (u, v) => u <= 1.5 && v <= 1.5;
+    if (onB(a[0], e[0]) || onB(a[1], e[1]) || onB(w - a[0], w - e[0]) || onB(h - a[1], h - e[1])) continue;
+    s = Math.min(s, stepScore(b, w, h, a, e)); c++;
+  }
+  return c ? s : 0;
+}
+/** Best guess of the page's 4 corners: edge finder vs bright-area finder, whichever has the clearer page edges; else the whole photo. */
+function detectPage(g, w, h) {
+  const b = blur5(g, w, h), full = [[0, 0], [w, 0], [w, h], [0, h]], cands = [];
+  try { const q = findPage(g, w, h, b); if (q) cands.push(q); } catch (e) {}
+  try { const q = guessCorners(g, w, h); if (q) cands.push(q); } catch (e) {}
+  let best = full, bs = 14;
+  for (const q of cands) { const s = quadScore(b, w, h, q); if (s > bs) { bs = s; best = q; } }
+  return best;
+}
+const C = { src: null, q: null, drag: -1, k: 1, queue: [], n: 0, done: 0 };
+function loadCanvas(file) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c); };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('That file is not a photo')); };
+    im.src = u;
+  });
+}
+function autoCorners() {
+  const sw = C.src.width, sh = C.src.height, sc = Math.min(1, 320 / Math.max(sw, sh));
+  const w = Math.max(1, Math.round(sw * sc)), h = Math.max(1, Math.round(sh * sc));
+  const t = document.createElement('canvas'); t.width = w; t.height = h;
+  const x = t.getContext('2d'); x.drawImage(C.src, 0, 0, w, h);
+  const q = detectPage(toGray(x.getImageData(0, 0, w, h).data, w, h), w, h);
+  C.found = !(q[0][0] === 0 && q[0][1] === 0 && q[2][0] === w && q[2][1] === h);
+  C.q = q.map(p => [Math.min(sw, p[0] / sc), Math.min(sh, p[1] / sc)]);
+  const nt = $('cropNote'); if (nt) nt.textContent = C.found ? 'The app found the page. If a corner is off, drag the dot onto the invoice’s corner.' : 'Could not spot the page edges, so the whole photo is kept. Drag the corners onto the invoice to crop it.';
+}
+function drawCrop() {
+  const cv = $('cropCv'), wrap = $('cropWrap');
+  const cssW = wrap.clientWidth || 340, maxH = window.innerHeight * 0.58;
+  let k = cssW / C.src.width; if (C.src.height * k > maxH) k = maxH / C.src.height;
+  C.k = k;
+  const dpr = window.devicePixelRatio || 1, w = C.src.width * k, h = C.src.height * k;
+  cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.style.margin = '0 auto';
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  const x = cv.getContext('2d');
+  x.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+  x.drawImage(C.src, 0, 0);
+  x.beginPath(); x.rect(0, 0, C.src.width, C.src.height);
+  x.moveTo(C.q[0][0], C.q[0][1]); for (let i = 3; i >= 1; i--) x.lineTo(C.q[i][0], C.q[i][1]); x.closePath();
+  x.fillStyle = 'rgba(0,0,0,.5)'; x.fill('evenodd');
+  x.beginPath(); C.q.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath();
+  x.lineWidth = 3 / k; x.strokeStyle = '#f07aa3'; x.stroke();
+  C.q.forEach(p => { x.beginPath(); x.arc(p[0], p[1], 14 / k, 0, Math.PI * 2); x.fillStyle = 'rgba(240,122,163,.4)'; x.fill(); x.lineWidth = 3 / k; x.strokeStyle = '#fff'; x.stroke(); });
+}
+async function nextCrop() {
+  const f = C.queue.shift();
+  if (!f) { $('cropPanel').hidden = true; C.src = null; camOpen = 0; sbNoPhotoOk = false; if (!showMoney) setMoney(true); else renderSbForm(); if (C.done) toast(C.done > 1 ? C.done + ' pages added' : 'Page added'); return; }
+  try { C.src = await loadCanvas(f); } catch (err) { toast(err.message); return nextCrop(); }
+  C.n++; autoCorners();
+  const left = C.queue.length;
+  $('cropT').textContent = '✂️ Straighten the invoice' + (C.n > 1 || left ? ` (photo ${C.n} of ${C.n + left})` : '');
+  $('cropPanel').hidden = false; drawCrop();
+}
+function cropPos(e) { const r = $('cropCv').getBoundingClientRect(); return [(e.clientX - r.left) / C.k, (e.clientY - r.top) / C.k]; }
+$('cropCv').addEventListener('pointerdown', e => {
+  const p = cropPos(e); let best = -1, bd = 48 / C.k;
+  C.q.forEach((c, i) => { const d = Math.hypot(c[0] - p[0], c[1] - p[1]); if (d < bd) { bd = d; best = i; } });
+  C.drag = best; if (best >= 0) { e.preventDefault(); e.target.setPointerCapture(e.pointerId); }
+});
+$('cropCv').addEventListener('pointermove', e => {
+  if (C.drag < 0) return;
+  const p = cropPos(e);
+  C.q[C.drag] = [Math.max(0, Math.min(C.src.width, p[0])), Math.max(0, Math.min(C.src.height, p[1]))];
+  drawCrop();
+});
+['pointerup', 'pointercancel'].forEach(t => $('cropCv').addEventListener(t, () => C.drag = -1));
+$('cRot').onclick = () => {
+  const s = C.src, cv = document.createElement('canvas'); cv.width = s.height; cv.height = s.width;
+  const x = cv.getContext('2d'); x.translate(cv.width, 0); x.rotate(Math.PI / 2); x.drawImage(s, 0, 0);
+  C.src = cv; autoCorners(); drawCrop();
+};
+$('cAuto').onclick = () => { autoCorners(); drawCrop(); };
+$('cFull').onclick = () => { const w = C.src.width, h = C.src.height; C.q = [[0, 0], [w, 0], [w, h], [0, h]]; drawCrop(); };
+$('cCancel').onclick = () => nextCrop();
+$('cUse').onclick = () => {
+  const b = $('cUse'); b.disabled = true; b.textContent = 'Straightening…';
+  setTimeout(() => {
+    try {
+      const sz = quadSize(C.q), sc = Math.min(1, 2000 / Math.max(sz.w, sz.h));
+      const ow = Math.max(40, Math.round(sz.w * sc)), oh = Math.max(40, Math.round(sz.h * sc));
+      const sw = C.src.width, sh = C.src.height;
+      const out = warpQuad(C.src.getContext('2d').getImageData(0, 0, sw, sh).data, sw, sh, C.q, ow, oh);
+      if ($('cEnh').checked) enhance(out);
+      const cv = document.createElement('canvas'); cv.width = ow; cv.height = oh;
+      cv.getContext('2d').putImageData(new ImageData(out, ow, oh), 0, 0);
+      sbPhotos.push(cv.toDataURL('image/jpeg', 0.8)); C.done++;
+    } catch (err) { toast('Could not crop: ' + err.message); }
+    finally { b.disabled = false; b.textContent = 'Use photo ✓'; nextCrop(); }
+  }, 30);
+};
+addEventListener('resize', () => { if (C.src && !$('cropPanel').hidden) drawCrop(); });
+$('sbCam').onchange = $('sbPick').onchange = e => {
   const files = [...e.target.files]; e.target.value = '';
-  for (const f of files) { try { sbPhotos.push(await shrinkPhoto(f)); } catch (err) { toast(err.message); } }
-  camOpen = 0; sbNoPhotoOk = false; if (!showMoney) setMoney(true); else renderSbForm();
+  if (!files.length) return;
+  camOpen = Date.now(); C.queue.push(...files); C.n = 0; C.done = 0;
+  if ($('cropPanel').hidden) nextCrop();
 };
 $('sbItemQ').oninput = renderSbForm;
 $('sbItems').addEventListener('input', e => {
