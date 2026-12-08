@@ -2043,6 +2043,10 @@ function shrinkPhoto(file) {
   });
 }
 /* invoice lines: product, qty, cost each (her cost by default). A free line is the same thing at R0. */
+/* one invoice number can only be captured once: matched without spaces, dashes or case (In607106 = IN 607106) */
+const invKey = n => String(n || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const sameInv = no => { const k = invKey(no); return k ? (S.bills || []).find(b => b.id !== sbEdit && invKey(b.invNo) === k) : null; };
+const dupMsg = d => `Invoice ${d.invNo} from ${d.supplier} is already captured (${d.date}, ${R(d.total)}). Open it in the list below to fix it.`;
 const sbCostOf = (line, code) => { const p = stockItem(line, code) || {}; return Math.round((+p.cost || 0) * (line === 'Icon' ? ICON_BUY : 1) * 100) / 100; };
 function sbLinesTotal() {
   const n = sbItems.reduce((a, it) => a + it.qty, 0), nf = sbItems.filter(it => +it.cost === 0).reduce((a, it) => a + it.qty, 0), tot = sbItems.reduce((a, it) => a + it.qty * it.cost, 0), inv = parseFloat(String($('sbTot').value).replace(',', '.')) || 0;
@@ -2406,6 +2410,7 @@ $('sbItems').addEventListener('input', e => {
   $('sblt' + i).textContent = +it.cost === 0 ? 'free' : R(it.qty * it.cost); sbLinesTotal();
 });
 $('sbTot').addEventListener('input', () => sbLinesTotal());
+$('sbNo').addEventListener('change', () => { const d = sameInv($('sbNo').value); if (d) toast(dupMsg(d)); });
 $('goRecv').onclick = () => { mview = 'bills'; document.querySelector('#tabs [data-v=money]').click(); scrollTo(0, 0); };
 $('sbForm').onclick = e => {
   const t = e.target, px = t.closest('[data-sbpx]'), ad = t.closest('[data-sbadd]'), pl = t.closest('[data-sbp]'), mi = t.closest('[data-sbm]'), x = t.closest('[data-sbx]'), fr = t.closest('[data-sbfree]');
@@ -2426,6 +2431,7 @@ $('sbForm').onsubmit = e => {
   const sup = $('sbSup').value.trim().replace(/\s+/g, ' '), tot = Math.round((parseFloat(String($('sbTot').value).replace(',', '.')) || 0) * 100) / 100;
   const anyLine = sbItems.some(it => it.qty > 0), free0 = tot === 0 && anyLine && sbItems.every(it => !(it.qty > 0) || +it.cost === 0); /* a free-of-charge delivery: R0 invoice, every line free */
   if (!sup || !(tot > 0 || free0)) { toast(tot === 0 && anyLine ? 'Type the invoice total, or tap 🎁 Free on every line' : 'Type the supplier and the invoice total'); return; }
+  const dupB = sameInv($('sbNo').value); if (dupB) { toast(dupMsg(dupB)); $('sbNo').focus(); return; }
   if (sbEdit) { saveBillEdit(sup, tot); return; }
   if (!sbPhotos.length && !sbNoPhotoOk) { sbNoPhotoOk = true; toast('No photo yet. Take one, or tap Save again to save without a photo'); return; }
   const paid = form.sbPay !== NP || free0;
