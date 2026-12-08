@@ -1285,16 +1285,27 @@ function promoUnit(b) {
 const DEL_FEE = 75, DEL_FREE = 1500;
 const delivered = () => form.iDel === 'Deliver';
 const basketSub = () => basket.reduce((a, b) => a + b.unit * b.qty, 0);
-const delFee = () => delivered() && basket.length && basketSub() < DEL_FREE ? DEL_FEE : 0;
+const isFee = r => r.codes[0] === 'DELIVERY';
+/* adding to an existing bulk order: the fee is worked out on the whole order, not just the new items */
+const addLines = () => bulkAdd ? S.sales.filter(r => r.clientId === bulkSel && r.date === bulkAdd.date && r.time === bulkAdd.time) : [];
+const addBase = () => addLines().filter(r => !isFee(r) && !isBal(r)).reduce((a, r) => a + r.amount, 0);
+const delFee = () => {
+  if (!delivered() || !basket.length) return 0;
+  if (bulkAdd) return addLines().some(isFee) ? 0 : basketSub() + addBase() < DEL_FREE ? DEL_FEE : 0;
+  return basketSub() < DEL_FREE ? DEL_FEE : 0;
+};
+/* the order's R75 fee drops off once the whole order reaches R1 500 (only if it has not been paid yet) */
+const feeDrop = () => { if (!bulkAdd || !basket.length) return null; const f = addLines().find(isFee); return f && paidOf(f) <= 0 && (!delivered() || basketSub() + addBase() >= DEL_FREE) ? f : null; };
 function openPay() { if (!basket.length) return; $('iSheet').classList.add('open'); $('iPayBg').hidden = false; if (bulkSelling || icMode() === 'Wholesale' || delivered()) $('iMore').open = true; }
 function closePay() { $('iSheet').classList.remove('open'); $('iPayBg').hidden = true; }
 $('iBar').onclick = openPay; $('iPayClose').onclick = closePay; $('iPayBg').onclick = closePay;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('iSheet').classList.contains('open')) closePay(); });
 function basketTotals() {
-  const sub = basketSub(), fee = delFee(), n = basket.reduce((a, b) => a + b.qty, 0), vo = bothOwe();
+  const sub = basketSub(), drop = feeDrop(), fee = delFee() - (drop ? drop.amount : 0), n = basket.reduce((a, b) => a + b.qty, 0), vo = bothOwe();
   $('iTot').textContent = R(sub + fee + vo);
-  const del = !delivered() || !n ? '' : fee ? ` + ${R(fee)} delivery (free from ${R(DEL_FREE)})` : ' · free delivery';
-  $('iDesc').textContent = n ? `${n} item${n > 1 ? 's' : ''}${icMode() === 'Wholesale' ? ' · wholesale' : ''}${del}${vo ? ' + ' + R(vo) + ' booking' : ''}` : 'Tap products above to add them';
+  const del = drop ? ` · delivery now free (${R(drop.amount)} off)` : !delivered() || !n ? '' : fee ? ` + ${R(fee)} delivery (free from ${R(DEL_FREE)})` : ' · free delivery';
+  const ord = bulkAdd ? ` · order now ${R(addBase() + sub)}` : '';
+  $('iDesc').textContent = n ? `${bulkAdd ? 'Adding ' : ''}${n} item${n > 1 ? 's' : ''}${icMode() === 'Wholesale' && !bulkAdd ? ' · wholesale' : ''}${del}${ord}${vo ? ' + ' + R(vo) + ' booking' : ''}` : bulkAdd ? 'Tap products above to add them to the order' : 'Tap products above to add them';
   $('iDone').disabled = $('iDoneInv').disabled = !basket.length;
   $('iBar').hidden = !n; if (!n) closePay();
   $('iBar').innerHTML = n ? `<span>🧺 ${n} item${n > 1 ? 's' : ''}${vo ? ' + booking' : ''}</span><span>${R(sub + fee + vo)} · Pay ›</span>` : '';
@@ -1344,11 +1355,13 @@ function finishBasket(withInv) {
   if (!basket.length) { $('iDesc').textContent = 'Add a product first'; return; }
   const bc = bulkSelling && clientById(bulkSel), vr = !bc && visit, vOwe = vr && $('iBoth').checked ? visitOwing() : [];
   const name = bc ? fullName(bc) : vr ? (vr.client || 'Walk-in') : $('iClient').value.trim() || 'Walk-in', cid = bc ? bc.id : vr ? (vr.clientId || '') : resolveClient(name), pay = form.iPay === NP ? '' : form.iPay;
-  const sday = bc ? (bulkDate || TODAY()) : vr ? vr.date : day, tm = bc ? nowTime() : vr ? vr.time : day === TODAY() ? nowTime() : '12:00', wholesale = icMode() === 'Wholesale';
+  const adding = bc && bulkAdd ? { ...bulkAdd } : null, drop = adding ? feeDrop() : null;
+  const sday = adding ? adding.date : bc ? (bulkDate || TODAY()) : vr ? vr.date : day, tm = adding ? adding.time : bc ? nowTime() : vr ? vr.time : day === TODAY() ? nowTime() : '12:00', wholesale = icMode() === 'Wholesale';
   const note = [wholesale && 'Wholesale', delivered() && 'Delivered'].filter(Boolean).join(' · '), fee = delFee();
   const made = basket.map(b => ({ id: newId(), kind: 'prod', line: b.line === 'Salon' ? 'Salon' : 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: [b.code], qty: b.qty, amount: Math.round(b.unit * b.qty * 100) / 100, pay, notes: [b.line === 'Salon' ? '' : note, b.promo].filter(Boolean).join(' · ') }));
   if (fee) made.push({ id: newId(), kind: 'prod', line: 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: ['DELIVERY'], qty: 1, amount: fee, pay, notes: 'Delivery fee' });
   made.forEach(addSale);
+  if (adding) { finishAdd(adding, made, drop, withInv, pay); return; }
   /* booking paid in the same go: what is still owing on the visit gets a payment with the same method */
   const vpaid = pay ? vOwe.map(x => ({ id: newId(), saleId: x.id, date: TODAY(), amount: owingOf(x), pay })).filter(p => p.amount > 0) : [];
   if (vpaid.length) { S.payments = S.payments || []; vpaid.forEach(p => { S.payments.push(p); queue('addPayment', p); }); }
@@ -1832,21 +1845,22 @@ $('cpCsv').onclick = () => {
 };
 
 /* ---------- Bulk sales: other salons buying at trade price, on their own tab ---------- */
-let bulkSel = '', bulkSelling = false, bulkDate = '', bulkOpen = '', bulkSaved = null;
+let bulkSel = '', bulkSelling = false, bulkDate = '', bulkOpen = '', bulkSaved = null, bulkAdd = null;
 const iconHome = { parent: $('iconForm').parentNode, next: $('iconForm').nextElementSibling };
 const showDetail = id => { const el = $(id); if (innerWidth < 860 && el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth' }); };
-function startBulkSale() {
+function startBulkSale(o) {
   if (bulkSelling) return;
   endVisit(); if (stockMode) { stockMode = false; stkSel = ''; $('iconForm').classList.remove('stkmode'); $('stkBar').hidden = true; $('stkBtn').textContent = '📋 Stocktake'; }
   bulkSelling = true; bulkDate = TODAY(); bulkOpen = '';
   bulkSaved = { basket, iMode: form.iMode, iPay: form.iPay, iDel: form.iDel, client: $('iClient').value };
   basket = []; form.iMode = 'Wholesale'; form.iPay = NP; form.iDel = 'Collect';
+  if (o) { bulkAdd = { k: o.k, date: o.date, time: o.time, n: o.n }; bulkDate = o.date; bulkOpen = o.k; if (o.lines.some(x => isFee(x) || /delivered/i.test(x.notes || ''))) form.iDel = 'Deliver'; }
   const f = $('iconForm'); f.classList.add('bulkmode'); $('bSell').appendChild(f);
   render(); showDetail('bDetail');
 }
 function endBulkSale() {
   if (!bulkSelling) return;
-  bulkSelling = false;
+  bulkSelling = false; bulkAdd = null;
   const f = $('iconForm'); f.classList.remove('bulkmode'); iconHome.parent.insertBefore(f, iconHome.next);
   if (bulkSaved) { basket = bulkSaved.basket; form.iMode = bulkSaved.iMode; form.iPay = bulkSaved.iPay; form.iDel = bulkSaved.iDel; $('iClient').value = bulkSaved.client; bulkSaved = null; }
 }
@@ -1872,7 +1886,7 @@ function orderHtml(o) {
   const bal = o.lines.every(isBal);
   return `<div class="ord" data-ok="${esc(o.k)}"><div class="oh"><span><b>${bal ? 'Balance brought forward' : 'Order ' + o.n}</b> <span class="note">${esc(dshort(o.date))} ${esc(o.date.slice(0, 4))}</span></span><b>${M(o.tot)}</b></div>
     <ul class="ol">${o.lines.map(x => `<li><span>${esc(nameOf(x, x.codes[0]))}${x.codes[0] === 'DELIVERY' || isBal(x) ? '' : ' <span class="note">x' + (x.qty || 1) + '</span>'}</span><span>${M(x.amount)}</span></li>`).join('')}</ul>
-    <div class="oa">${st}${invs.map(no => `<button type="button" class="btn ghost sm" data-breinv="${esc(no)}">${esc(no)} PDF</button>`).join('')}${!bal && o.lines.some(x => !done.has(x.id)) ? `<button type="button" class="btn ghost sm" data-binv="1">${invs.length ? 'Invoice the rest' : 'Make invoice'}</button>` : ''}${o.owe > 0 ? `<button type="button" class="btn sm" data-bpay="1">${open ? 'Close' : 'Take payment'}</button>` : ''}<button type="button" class="linkish note" data-bdel="1" style="margin-left:auto"><u>Remove order</u></button></div>${pay}</div>`;
+    <div class="oa">${st}${invs.map(no => `<button type="button" class="btn ghost sm" data-breinv="${esc(no)}">${esc(no)} PDF</button>`).join('')}${!bal && o.lines.some(x => !done.has(x.id)) ? `<button type="button" class="btn ghost sm" data-binv="1">${invs.length ? 'Invoice the rest' : 'Make invoice'}</button>` : ''}${bal ? '' : '<button type="button" class="btn ghost sm" data-badd="1">+ Add items</button>'}${o.owe > 0 ? `<button type="button" class="btn sm" data-bpay="1">${open ? 'Close' : 'Take payment'}</button>` : ''}<button type="button" class="linkish note" data-bdel="1" style="margin-left:auto"><u>Remove order</u></button></div>${pay}</div>`;
 }
 function renderBulk() {
   const list = bulkClients().map(c => { const os = bulkOrders(c); return { c, n: os.filter(o => !o.lines.every(isBal)).length, last: os[0] ? os[0].date : '', owe: os.reduce((a, o) => a + o.owe, 0) }; })
@@ -1881,6 +1895,12 @@ function renderBulk() {
   if (bulkSel === 'NEW') { $('bDetail').innerHTML = `<h2>New bulk customer</h2>${bulkForm({ name: '', phone: '', notes: '' })}<div class="nrow" style="margin-top:12px"><button type="button" class="btn" id="bAdd">Add salon</button><button type="button" class="linkish" id="bAddCancel">Cancel</button></div>`; return; }
   const c = clientById(bulkSel);
   if (!c || !isBulkId(c.id)) { $('bDetail').innerHTML = '<p class="note">Pick a salon to see its orders, or add a new one.</p>'; return; }
+  if (bulkSelling && bulkAdd) {
+    const ls = addLines(), invs = invsOn(ls);
+    $('bDetail').innerHTML = `<div class="chead"><div><h2>Add to order ${bulkAdd.n}</h2><p class="note" style="margin:2px 0 0">for <b>${esc(fullName(c))}</b> · ${esc(dshort(bulkAdd.date))} · new items join this order${invs.length ? ` and invoice <b>${esc(invs[invs.length - 1])}</b> is updated` : ''}</p></div><button type="button" class="btn ghost sm" id="bCancel">Cancel</button></div>
+      <p class="note" style="margin:8px 0 2px">Already on the order:</p><ul class="ol">${ls.map(x => `<li><span>${esc(nameOf(x, x.codes[0]))}${isFee(x) ? '' : ' <span class="note">x' + (x.qty || 1) + '</span>'}</span><span>${M(x.amount)}</span></li>`).join('')}</ul>`;
+    renderIconForm(); return;
+  }
   if (bulkSelling) {
     $('bDetail').innerHTML = `<div class="chead"><div><h2>New order</h2><p class="note" style="margin:2px 0 0">for <b>${esc(fullName(c))}</b> · trade prices filled in, change a price in the basket if needed</p></div><button type="button" class="btn ghost sm" id="bCancel">Cancel</button></div><label for="bDate">Order date</label><input type="date" id="bDate" value="${esc(bulkDate)}" style="width:auto">`;
     renderIconForm(); return;
@@ -1926,6 +1946,7 @@ $('bDetail').onclick = e => {
   if (ri) { const rec = (S.invoices || []).find(i => i.no === ri.dataset.breinv); if (rec) { const ids = String(rec.saleIds).split(','); deliverPDF(invoicePDF(rec, S.sales.filter(x => ids.includes(x.id))), `Invoice ${rec.no} ${rec.client}`, true); } return; }
   const box = t.closest('[data-ok]'); if (!box) return;
   const o = bulkOrders(c).find(x => x.k === box.dataset.ok); if (!o) return;
+  if (t.closest('[data-badd]')) { startBulkSale(o); return; }
   if (t.closest('[data-bpay]')) { bulkOpen = bulkOpen === o.k ? '' : o.k; render(); return; }
   const pn = t.closest('[data-bpaynow]'); if (pn) { payOrder(o, pn.dataset.bpaynow); return; }
   if (t.closest('[data-binv]')) { const done = invoicedIds(), rest = o.lines.filter(x => !done.has(x.id)); makeInvoice(rest.length ? rest : o.lines, o.lines[0], true); render(); return; }
@@ -1935,6 +1956,32 @@ $('bDetail').onclick = e => {
     toast(`Order ${o.n} removed`, () => { S.sales.push(...gone); gone.forEach(x => queue('undelSale', { id: x.id })); });
   }
 };
+/* items added to an existing bulk order: same order, and its invoice (same number) is updated with the new lines */
+function finishAdd(a, made, drop, withInv, pay) {
+  const c = clientById(bulkSel), name = fullName(c), ids = new Set(made.map(x => x.id));
+  if (drop) { S.sales = S.sales.filter(x => x.id !== drop.id); queue('delSale', { id: drop.id }); }
+  basket = []; form.iDel = 'Collect'; closePay();
+  const lines = S.sales.filter(r => r.clientId === c.id && r.date === a.date && r.time === a.time);
+  const nos = invsOn(lines.filter(x => !ids.has(x.id))), rec = nos.length ? (S.invoices || []).find(i => i.no === nos[nos.length - 1]) : null;
+  let was = null;
+  if (rec) {
+    was = { saleIds: rec.saleIds, total: rec.total, line: rec.line };
+    const keep = String(rec.saleIds || '').split(',').filter(id => id && (!drop || id !== drop.id));
+    const all = S.sales.filter(x => keep.includes(x.id) || ids.has(x.id)).sort(byLineTime);
+    Object.assign(rec, { saleIds: all.map(x => x.id).join(','), total: Math.round(all.reduce((s, x) => s + x.amount, 0) * 100) / 100, line: [...new Set(all.map(lineOf))].join('+') });
+    queue('updateInvoice', { no: rec.no, saleIds: rec.saleIds, total: rec.total, line: rec.line });
+  }
+  endBulkSale(); bulkOpen = a.k; render();
+  const tot = made.reduce((s, x) => s + x.amount, 0) - (drop ? drop.amount : 0);
+  if (rec && withInv) { const ls = String(rec.saleIds).split(','); deliverPDF(invoicePDF(rec, S.sales.filter(x => ls.includes(x.id)).sort(byLineTime)), `Invoice ${rec.no} ${rec.client}`, true); }
+  else if (!rec && withInv) { makeInvoice(lines, lines[0], true); render(); return; }
+  toast(`Added to order ${a.n}: ${R(tot)}${drop ? ' (delivery now free)' : ''}${rec ? ` · invoice ${rec.no} updated` : ''}${pay ? ' paid ' + pay : ''}`, () => {
+    S.sales = S.sales.filter(x => !ids.has(x.id)); made.forEach(x => queue('delSale', { id: x.id }));
+    if (drop) { S.sales.push(drop); queue('undelSale', { id: drop.id }); }
+    if (rec && was) { Object.assign(rec, was); queue('updateInvoice', { no: rec.no, saleIds: rec.saleIds, total: rec.total, line: rec.line }); }
+    render();
+  });
+}
 /* a payment for an order is spread over its lines, oldest line first */
 function payOrder(o, method) {
   const amt = Math.round((parseFloat(String($('bpAmt').value).replace(',', '.')) || 0) * 100) / 100;
