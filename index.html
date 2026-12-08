@@ -908,7 +908,7 @@ function iconPrice() { renderBasket(); }
 function renderIconForm() {
   chips('iBrands', [FAV, ...new Set((S.icon || []).filter(act).map(p => p.brand)), ...(bulkSelling ? [] : [...new Set(S.products.filter(act).map(catOf))].sort().map(c => EX + c))], 'iBrand'); chips('iPay', [...S.pays, NP], 'iPay');
   $('iMode').hidden = !hasWholesale(); if (hasWholesale()) chips('iMode', ['Retail', 'Wholesale'], 'iMode', v => v === 'Wholesale' ? 'Wholesale (trade price)' : 'Retail');
-  chips('iDel', ['Collect', 'Deliver'], 'iDel', v => v === 'Deliver' ? 'Deliver (R75 under R1 500)' : 'Collect');
+  chips('iDel', ['Collect', 'Close by', 'Deliver'], 'iDel', v => v === 'Deliver' ? 'Deliver (R75)' : v === 'Close by' ? 'Close by (R55)' : 'Collect');
   const v = visit && !bulkSelling, vo = visitOwing();
   $('iVisit').hidden = !v;
   $('iVisit').innerHTML = v ? `<span>🛍 Adding to <b>${esc(visit.client || 'Walk-in')}</b>'s visit<small>${esc(dshort(visit.date))} ${esc(visit.time)}${visit.kind === 'svc' ? ' · ' + esc(visit.codes.join('+')) : ''}${vo.length ? ' · owes ' + M(vo.reduce((a, x) => a + owingOf(x), 0)) : ' · paid'}</small></span><button type="button" class="btn ghost sm" id="iVisitX">Cancel</button>` : '';
@@ -1281,9 +1281,11 @@ function promoUnit(b) {
   if (next) b.hint = `${next[0] - n} more ${P.name} for R${next[1]} each`;
   return unit;
 }
-/* delivery: R75 on delivered orders under R1 500, free from R1 500 */
-const DEL_FEE = 75, DEL_FREE = 1500;
-const delivered = () => form.iDel === 'Deliver';
+/* delivery: R75 on delivered orders under R1 500 (R55 for close-by deliveries), free from R1 500 */
+const DEL_FAR = 75, DEL_NEAR = 55, DEL_FREE = 1500;
+const delivered = () => form.iDel === 'Deliver' || form.iDel === 'Close by';
+const nearby = () => form.iDel === 'Close by';
+const feeAmt = () => nearby() ? DEL_NEAR : DEL_FAR;
 const basketSub = () => basket.reduce((a, b) => a + b.unit * b.qty, 0);
 const isFee = r => r.codes[0] === 'DELIVERY';
 /* adding to an existing bulk order: the fee is worked out on the whole order, not just the new items */
@@ -1291,8 +1293,8 @@ const addLines = () => bulkAdd ? S.sales.filter(r => r.clientId === bulkSel && r
 const addBase = () => addLines().filter(r => !isFee(r) && !isBal(r)).reduce((a, r) => a + r.amount, 0);
 const delFee = () => {
   if (!delivered() || !basket.length) return 0;
-  if (bulkAdd) return addLines().some(isFee) ? 0 : basketSub() + addBase() < DEL_FREE ? DEL_FEE : 0;
-  return basketSub() < DEL_FREE ? DEL_FEE : 0;
+  if (bulkAdd) return addLines().some(isFee) ? 0 : basketSub() + addBase() < DEL_FREE ? feeAmt() : 0;
+  return basketSub() < DEL_FREE ? feeAmt() : 0;
 };
 /* the order's R75 fee drops off once the whole order reaches R1 500 (only if it has not been paid yet) */
 const feeDrop = () => { if (!bulkAdd || !basket.length) return null; const f = addLines().find(isFee); return f && paidOf(f) <= 0 && (!delivered() || basketSub() + addBase() >= DEL_FREE) ? f : null; };
@@ -1357,9 +1359,9 @@ function finishBasket(withInv) {
   const name = bc ? fullName(bc) : vr ? (vr.client || 'Walk-in') : $('iClient').value.trim() || 'Walk-in', cid = bc ? bc.id : vr ? (vr.clientId || '') : resolveClient(name), pay = form.iPay === NP ? '' : form.iPay;
   const adding = bc && bulkAdd ? { ...bulkAdd } : null, drop = adding ? feeDrop() : null;
   const sday = adding ? adding.date : bc ? (bulkDate || TODAY()) : vr ? vr.date : day, tm = adding ? adding.time : bc ? nowTime() : vr ? vr.time : day === TODAY() ? nowTime() : '12:00', wholesale = icMode() === 'Wholesale';
-  const note = [wholesale && 'Wholesale', delivered() && 'Delivered'].filter(Boolean).join(' · '), fee = delFee();
+  const note = [wholesale && 'Wholesale', delivered() && (nearby() ? 'Delivered close by' : 'Delivered')].filter(Boolean).join(' · '), fee = delFee();
   const made = basket.map(b => ({ id: newId(), kind: 'prod', line: b.line === 'Salon' ? 'Salon' : 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: [b.code], qty: b.qty, amount: Math.round(b.unit * b.qty * 100) / 100, pay, notes: [b.line === 'Salon' ? '' : note, b.promo].filter(Boolean).join(' · ') }));
-  if (fee) made.push({ id: newId(), kind: 'prod', line: 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: ['DELIVERY'], qty: 1, amount: fee, pay, notes: 'Delivery fee' });
+  if (fee) made.push({ id: newId(), kind: 'prod', line: 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: ['DELIVERY'], qty: 1, amount: fee, pay, notes: nearby() ? 'Delivery fee (close by)' : 'Delivery fee' });
   made.forEach(addSale);
   if (adding) { finishAdd(adding, made, drop, withInv, pay); return; }
   /* booking paid in the same go: what is still owing on the visit gets a payment with the same method */
@@ -1854,7 +1856,7 @@ function startBulkSale(o) {
   bulkSelling = true; bulkDate = TODAY(); bulkOpen = '';
   bulkSaved = { basket, iMode: form.iMode, iPay: form.iPay, iDel: form.iDel, client: $('iClient').value };
   basket = []; form.iMode = 'Wholesale'; form.iPay = NP; form.iDel = 'Collect';
-  if (o) { bulkAdd = { k: o.k, date: o.date, time: o.time, n: o.n }; bulkDate = o.date; bulkOpen = o.k; if (o.lines.some(x => isFee(x) || /delivered/i.test(x.notes || ''))) form.iDel = 'Deliver'; }
+  if (o) { bulkAdd = { k: o.k, date: o.date, time: o.time, n: o.n }; bulkDate = o.date; bulkOpen = o.k; if (o.lines.some(x => isFee(x) || /delivered/i.test(x.notes || ''))) form.iDel = o.lines.some(x => (isFee(x) && x.amount === DEL_NEAR) || /close by/i.test(x.notes || '')) ? 'Close by' : 'Deliver'; }
   const f = $('iconForm'); f.classList.add('bulkmode'); $('bSell').appendChild(f);
   render(); showDetail('bDetail');
 }
