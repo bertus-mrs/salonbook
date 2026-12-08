@@ -2424,11 +2424,12 @@ $('sbForm').onclick = e => {
 $('sbForm').onsubmit = e => {
   e.preventDefault();
   const sup = $('sbSup').value.trim().replace(/\s+/g, ' '), tot = Math.round((parseFloat(String($('sbTot').value).replace(',', '.')) || 0) * 100) / 100;
-  if (!sup || !(tot > 0)) { toast('Type the supplier and the invoice total'); return; }
+  const anyLine = sbItems.some(it => it.qty > 0), free0 = tot === 0 && anyLine && sbItems.every(it => !(it.qty > 0) || +it.cost === 0); /* a free-of-charge delivery: R0 invoice, every line free */
+  if (!sup || !(tot > 0 || free0)) { toast(tot === 0 && anyLine ? 'Type the invoice total, or tap 🎁 Free on every line' : 'Type the supplier and the invoice total'); return; }
   if (sbEdit) { saveBillEdit(sup, tot); return; }
   if (!sbPhotos.length && !sbNoPhotoOk) { sbNoPhotoOk = true; toast('No photo yet. Take one, or tap Save again to save without a photo'); return; }
-  const paid = form.sbPay !== NP;
-  const b = { id: newId(), date: $('sbDate').value || TODAY(), supplier: sup, invNo: $('sbNo').value.trim(), total: tot, account: form.sbAcc === 'Icon' ? 'Icon' : 'Salon', cat: form.sbCat, paidBy: paid ? form.sbPay : '', paidDate: paid ? TODAY() : '', items: sbItems.filter(it => it.qty > 0).map(it => ({ code: it.code, line: it.line, qty: it.qty, cost: +it.cost })), photos: sbPhotos.length, pending: sbPhotos.length > 0, links: [], notes: '' };
+  const paid = form.sbPay !== NP || free0;
+  const b = { id: newId(), date: $('sbDate').value || TODAY(), supplier: sup, invNo: $('sbNo').value.trim(), total: tot, account: form.sbAcc === 'Icon' ? 'Icon' : 'Salon', cat: form.sbCat, paidBy: free0 ? 'Free of charge' : paid ? form.sbPay : '', paidDate: paid ? TODAY() : '', items: sbItems.filter(it => it.qty > 0).map(it => ({ code: it.code, line: it.line, qty: it.qty, cost: +it.cost })), photos: sbPhotos.length, pending: sbPhotos.length > 0, links: [], notes: '' };
   S.bills = S.bills || []; S.bills.push(b);
   queue('addBill', Object.assign({}, b, { photos: sbPhotos.map(d => ({ data: d.slice(d.indexOf(',') + 1), mime: 'image/jpeg' })) }));
   for (const it of b.items) { const p = stockItem(it.line, it.code), q = it.qty; p.start = (p.start || 0) + q; queue('setField', { kind: it.line === 'Icon' ? 'icon' : 'prod', code: it.code, field: 'StartStock', value: q, add: true }); }
