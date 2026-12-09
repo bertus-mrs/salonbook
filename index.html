@@ -287,6 +287,8 @@ td input.cost{max-width:6em}
 .pc-hid{border:1px dashed var(--line);border-radius:10px;background:none;color:var(--mut);cursor:pointer;font:inherit;font-size:16px}
 .pc-sh{display:flex;align-items:center;justify-content:flex-end;font-weight:700;color:var(--ink);border-radius:10px;background:var(--blush)}.pc-sh.neg{color:var(--berry)}
 .pc .pmeta{margin-top:8px}.pc .pmeta input{min-height:36px;font-size:14px}
+.pc-f.two{grid-template-columns:repeat(2,minmax(0,1fr))}.pc-b{display:block;font-weight:400;font-size:12px;color:var(--mut);margin-top:2px}
+.ilc{max-height:460px;overflow-y:auto;padding-right:2px}
 .tr{display:flex;gap:6px;align-items:center}
 .eye{font-size:13px;border-radius:999px;padding:4px 10px;background:var(--bg);color:var(--berry);white-space:nowrap;border:1px solid var(--line);cursor:pointer;min-height:30px;display:inline-flex;gap:5px;align-items:center}
 .eye svg{width:16px;height:16px}
@@ -562,7 +564,7 @@ nav button.money{margin-left:auto}
     </div>
     <div class="card icard"><h3><span class="code i">Icon</span> Icon price list</h3><p class="note">Trade is what she pays Icon; Retail is her selling price. Tap &times; to hide products she never sells.</p>
       <input id="plSearch" type="search" placeholder="Search Icon products" autocomplete="off" aria-label="Search the Icon price list">
-      <div class="scroll" style="max-height:380px;overflow-y:auto"><table><thead><tr><th>Code</th><th>Product</th><th class="n">Trade</th><th class="n">Retail</th><th></th></tr></thead><tbody id="iconT"></tbody></table></div>
+      <div class="plc ilc" id="iconT"></div>
       <form class="addf" id="addIcon"><div><label for="niCode">Code</label><input id="niCode" style="text-transform:uppercase" autocomplete="off"></div><div class="wide"><label for="niName">Product</label><input id="niName" autocomplete="off"></div><div><label for="niBrand">Brand</label><input id="niBrand" list="brandList" value="Icon" autocomplete="off"></div><div><label for="niTrade">Trade (R)</label><input autocomplete="off" id="niTrade" type="text" min="0" inputmode="decimal"></div><div><label for="niRetail">Retail (R)</label><input autocomplete="off" id="niRetail" type="text" min="0" inputmode="decimal"></div><div><button class="btn ibtn" style="width:100%">Add Icon product</button></div></form>
       <datalist id="brandList"></datalist>
     </div>
@@ -1028,7 +1030,7 @@ function renderPrices() {
   $('supList').innerHTML = [...new Set(S.products.map(p => String(p.supplier || '').trim()).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
   $('brandList').innerHTML = [...new Set((S.icon || []).map(p => p.brand))].map(b => `<option value="${esc(b)}">`).join('');
   const pq = norm(plQ).split(' ').filter(Boolean);
-  $('iconT').innerHTML = (S.icon || []).filter(act).filter(p => pq.every(w => norm(p.name + ' ' + p.code + ' ' + p.brand + ' ' + p.range).includes(w))).map(p => `<tr><td><span class="code i">${esc(p.code)}</span></td><td>${esc(p.name)}<br><span class="note">${esc(p.brand)}${p.range ? ' · ' + esc(p.range) : ''}</span></td><td class="n">${showMoney ? `<input type="number" min="0" class="cost" data-icc="${esc(p.code)}" value="${esc(p.cost)}" aria-label="Trade price of ${esc(p.name)}">` : M(p.cost)}</td><td class="n"><input type="number" min="0" data-ip="${esc(p.code)}" value="${esc(p.price)}" aria-label="Retail price for ${esc(p.name)}"></td><td><button type="button" class="rm" data-rm="icon:${esc(p.code)}" aria-label="Hide ${esc(p.name)}">×</button></td></tr>`).join('') || '<tr><td colspan="5" class="note">No Icon product matches.</td></tr>';
+  $('iconT').innerHTML = (S.icon || []).filter(act).filter(p => pq.every(w => norm(p.name + ' ' + p.code + ' ' + p.brand + ' ' + p.range).includes(w))).map(p => { const nm = esc(p.name), c = esc(p.code); return `<div class="pc"><div class="pc-h"><span class="code i">${c}</span><b class="pc-n">${nm}<small class="pc-b">${esc(p.brand)}${p.range ? ' · ' + esc(p.range) : ''}</small></b><button type="button" class="rm" data-rm="icon:${c}" aria-label="Hide ${nm}">×</button></div><div class="pc-f two"><label>Trade (R)${showMoney ? `<input type="number" min="0" inputmode="decimal" data-icc="${c}" value="${esc(p.cost)}" aria-label="Trade price of ${nm}">` : `<button type="button" class="pc-hid" data-showmoney aria-label="Show trade price of ${nm}">R &bull;&bull;&bull;</button>`}</label><label>Retail (R)<input type="number" min="0" inputmode="decimal" data-ip="${c}" value="${esc(p.price)}" aria-label="Retail price for ${nm}"></label></div></div>`; }).join('') || '<p class="note">No Icon product matches.</p>';
   const li = (k, x) => `<li><span><span class="code${k === 'prod' ? ' p' : k === 'icon' ? ' i' : ''}">${esc(x.code)}</span> ${esc(x.name)}</span><button type="button" class="btn ghost sm" data-back="${k}:${esc(x.code)}">Put back</button></li>`;
   const gs = S.services.filter(x => !act(x)), gp = S.products.filter(x => !act(x)), gi = (S.icon || []).filter(x => !act(x));
   $('removedL').innerHTML = (gs.length || gp.length ? `<ul class="plist">${gs.map(x => li('svc', x)).join('')}${gp.map(x => li('prod', x)).join('')}</ul>` : '') +
