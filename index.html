@@ -2122,19 +2122,19 @@ function sbNewForm() { clearSbForm(); sbFormOpen = true; render(); $('sbForm').s
 $('sbNew').onclick = sbNewForm;
 $('sbFormX').onclick = () => { clearSbForm(); render(); };
 $('sbHide').onclick = () => { sbHideAmt = !sbHideAmt; render(); };
-$('sbPaySel').onclick = () => openPay([...sbSel]);
+$('sbPaySel').onclick = () => openBillPay([...sbSel]);
 /* paying: one or more invoices, one proof of payment for all of them */
-function openPay(ids) {
+function openBillPay(ids) {
   payIds = ids.filter(id => (S.bills || []).some(b => b.id === id && !b.paidBy)); if (!payIds.length) return;
   payPop = null; payForm = { method: S.pays.includes('EFT') ? 'EFT' : S.pays[0], date: TODAY() };
-  $('payPanel').hidden = false; renderPay();
+  $('payPanel').hidden = false; renderBillPay();
 }
-function renderPay() {
+function renderBillPay() {
   const bs = payIds.map(id => S.bills.find(b => b.id === id)).filter(Boolean), tot = bs.reduce((a, b) => a + b.total, 0), accs = [...new Set(bs.map(b => b.account))];
   $('payCard').innerHTML = `<div class="shead"><h3>Pay ${bs.length > 1 ? bs.length + ' invoices' : esc(bs[0].supplier)}</h3><button type="button" class="x" data-payx="1" aria-label="Close">×</button></div>
     <ul class="paylist">${bs.map(b => `<li><span>${esc(b.supplier)} ${b.invNo ? 'inv ' + esc(b.invNo) : ''} <span class="note">${esc(dshort(b.date))}</span></span><b>${R(b.total)}</b></li>`).join('')}<li><span><b>Total paid</b></span><b>${R(tot)}</b></li></ul>
     ${accs.length > 1 ? '<p class="note">⚠️ These are paid from different accounts (salon and Icon). Usually pay them separately.</p>' : `<p class="note">From the ${esc(accs[0])} account (${esc(BANK(accs[0]))}).</p>`}
-    <label for="payDate">Date paid</label><input type="date" id="payDate" value="${esc(payForm.date)}">
+    <label for="billPayDate">Date paid</label><input type="date" id="billPayDate" value="${esc(payForm.date)}">
     <label>How</label><div class="chips">${S.pays.map(p => `<button type="button" class="chip" data-paym="${esc(p)}" aria-pressed="${payForm.method === p}">${esc(p)}</button>`).join('')}</div>
     <label>Proof of payment</label>
     ${payPop ? (/pdf/.test(payPop.mime) ? `<p class="note">📄 ${esc(payPop.name || 'PDF')} added</p>` : `<img class="popthumb" src="${payPop.data}" alt="Proof of payment">`) + `<button type="button" class="linkish note" data-popx="1"><u>Take it off</u></button>` : '<p class="note" style="margin-top:0">Snap the bank\'s proof of payment, or pick the screenshot or PDF the bank app made.</p>'}
@@ -2144,11 +2144,11 @@ function renderPay() {
 $('payPanel').onclick = e => {
   const t = e.target;
   if (t === $('payPanel') || t.closest('[data-payx]')) { $('payPanel').hidden = true; return; }
-  const m = t.closest('[data-paym]'); if (m) { payForm.method = m.dataset.paym; payForm.date = $('payDate').value || payForm.date; renderPay(); return; }
-  if (t.closest('[data-popx]')) { payPop = null; payForm.date = $('payDate').value || payForm.date; renderPay(); return; }
-  if (t.closest('#payGo')) payBills(payIds, payForm.method, $('payDate').value || TODAY(), payPop);
+  const m = t.closest('[data-paym]'); if (m) { payForm.method = m.dataset.paym; payForm.date = $('billPayDate').value || payForm.date; renderBillPay(); return; }
+  if (t.closest('[data-popx]')) { payPop = null; payForm.date = $('billPayDate').value || payForm.date; renderBillPay(); return; }
+  if (t.closest('#payGo')) payBills(payIds, payForm.method, $('billPayDate').value || TODAY(), payPop);
 };
-$('payPanel').addEventListener('change', e => { if (e.target.id === 'payDate') payForm.date = e.target.value; });
+$('payPanel').addEventListener('change', e => { if (e.target.id === 'billPayDate') payForm.date = e.target.value; });
 ['popCam', 'popPick'].forEach(id => $(id).addEventListener('click', () => { camOpen = Date.now(); }));
 $('popCam').onchange = $('popPick').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -2163,7 +2163,7 @@ $('popCam').onchange = $('popPick').onchange = async e => {
       payPop = { data: c.toDataURL('image/jpeg', 0.8), mime: 'image/jpeg', name: 'proof.jpg' };
     }
   } catch (err) { toast('Could not read that file: ' + err.message); return; }
-  renderPay();
+  renderBillPay();
 };
 function payBills(ids, method, date, pop) {
   const bs = ids.map(id => S.bills.find(b => b.id === id)).filter(b => b && !b.paidBy); if (!bs.length || !method) return;
@@ -2622,7 +2622,7 @@ $('sbList').onclick = e => {
   if (t.closest('[data-sbtick]')) { if (t.checked) sbSel.add(b.id); else sbSel.delete(b.id); render(); return; }
   if (t.closest('[data-sbopen]')) { sbOpen = sbOpen === b.id ? '' : b.id; render(); return; }
   if (t.closest('[data-sbpop]')) { showPop(b); return; }
-  if (t.closest('[data-sbpay]')) { openPay([b.id]); return; }
+  if (t.closest('[data-sbpay]')) { openBillPay([b.id]); return; }
   if (t.closest('[data-sbunpay]')) { payBill(b, '', ''); return; }
   if (t.closest('[data-sbdel]')) removeBill(b.id);
 };
