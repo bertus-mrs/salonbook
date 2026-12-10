@@ -1,6 +1,6 @@
 // Salon Book: keeps the app itself on the phone so it opens without signal.
 // The sales data is not cached here; the app keeps its own copy and a "waiting to save" list.
-const CACHE = 'salonbook-v2';
+const CACHE = 'salonbook-v3';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())); });

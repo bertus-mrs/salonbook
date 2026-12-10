@@ -258,6 +258,13 @@ header{padding-top:max(18px,env(safe-area-inset-top))}
 .rlist{list-style:none;margin:0;padding:0}
 .rlist li{display:grid;grid-template-columns:3.2em minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .rlist li.sent{opacity:.6}
+.rlist.bdl li{grid-template-columns:3.9em minmax(0,1fr) auto}
+.dupg{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 12px}
+.dupg label{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px;cursor:pointer}
+.dupg label:last-of-type{border-bottom:0}
+.dupg input{margin-top:4px;width:auto}
+.dupg small{display:block;color:var(--mute,#666)}
+.bdnudge{border-color:#f0d78a;background:#fff6db;color:#2a2205}
 .rlist .t{font-family:Outfit,sans-serif;font-weight:600}
 .rlist .nm b{display:block}
 .wa{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;background:#25d366;color:#05301a;font-weight:700;padding:8px 14px;min-height:40px;text-decoration:none;white-space:nowrap}
@@ -425,7 +432,7 @@ nav button.money{margin-left:auto}
 </section>
 <section id="v-clients" hidden>
   <div class="cl">
-    <div class="card clist"><div class="chead"><h3>Clients</h3><button type="button" class="btn" id="cNew">+ New client</button></div><div id="cBdays" class="bdlist" hidden></div><input id="cSearch" type="search" placeholder="Search name or phone" autocomplete="off" aria-label="Search clients"><p class="note" id="cCount"></p><div id="cList" class="cscroll"></div></div>
+    <div class="card clist"><div class="chead"><h3>Clients</h3><div class="nrow"><button type="button" class="btn ghost sm" id="bdBtn">&#127874; Birthday vouchers</button><button type="button" class="btn" id="cNew">+ New client</button></div></div><button type="button" class="remnudge bdnudge" id="dupNudge" hidden></button><div id="cBdays" class="bdlist" hidden></div><input id="cSearch" type="search" placeholder="Search name or phone" autocomplete="off" aria-label="Search clients"><p class="note" id="cCount"></p><div id="cList" class="cscroll"></div></div>
     <div id="cDetail" class="card"><p class="note">Pick a client to see their history.</p></div>
   </div>
 </section>
@@ -457,7 +464,7 @@ nav button.money{margin-left:auto}
         <label>Paid by</label><div class="chips" id="iPay"></div>
         <details id="iMore" class="paymore"><summary class="note" id="iMoreSum">More: deliver, wholesale price</summary>
           <div class="chips" id="iMode" hidden style="margin-top:8px"></div>
-          <label>Collect or deliver</label><div class="chips" id="iDel"></div>
+          <label>Collect or deliver</label><div class="chips" id="iDel"></div><div id="iChgW" hidden><label>Order is R1 500 or more</label><div class="chips" id="iChg"></div></div>
         </details>
         <div class="price"><span class="note" id="iDesc">Tap products to add them</span><span class="fig-n" id="iTot" style="color:var(--ic)">R0</span></div>
         <div class="two bbtn"><button class="btn ibtn" id="iDone">Done</button><button type="button" class="btn ibtn" id="iDoneInv">Done + invoice</button></div>
@@ -579,6 +586,8 @@ nav button.money{margin-left:auto}
   </div>
 </section>
 <div class="panel" id="remPanel" hidden><div class="card" id="remCard"></div></div>
+<div class="panel" id="bdPanel" hidden><div class="card" id="bdCard"></div></div>
+<div class="panel" id="dupPanel" hidden><div class="card" id="dupCard"></div></div>
 <div class="panel" id="invPanel" hidden><div class="card" id="invCard"></div></div>
 <div class="panel" id="cropPanel" hidden><div class="card cropcard"><h3 id="cropT">✂️ Straighten the invoice</h3>
   <div id="cropWrap"><canvas id="cropCv"></canvas></div>
@@ -620,7 +629,7 @@ const newId = () => 'A' + Date.now().toString(36) + Math.random().toString(36).s
 let pin = ls.get(K_PIN, '');
 /* times: always HH:MM ("7:00" from the sheet becomes "07:00") so the day book sorts in time order */
 const normT = t => { const m = String(t == null ? '' : t).trim().match(/^(\d{1,2}):(\d{2})/); return m ? m[1].padStart(2, '0') + ':' + m[2] : String(t == null ? '' : t); };
-const normS = d => { if (d && d.sales) for (const r of d.sales) r.time = normT(r.time); return d; };
+const normS = d => { if (d && d.sales) for (const r of d.sales) r.time = normT(r.time); if (d && d.clients) d.clients = d.clients.filter(c => !/^\[merged/i.test(String(c.notes || ''))); return d; };
 let S = normS(ls.get(K_CACHE, null));
 if (S && !S.clients) S.clients = [];
 let outbox = ls.get(K_OUT, []);
@@ -682,7 +691,7 @@ async function load(showErrIn) {
     const r = await api('all');
     busy = false;
     if (!r.ok) { if (r.error === 'Wrong PIN') signOut('That PIN is not right.'); else if (showErrIn) $(showErrIn).textContent = r.error; status(); return false; }
-    S = normS(r.data); ls.set(K_CACHE, S); lastErr = ''; status(); render(); return true;
+    S = normS(r.data); ls.set(K_CACHE, S); lastErr = ''; status(); seedOnce(); render(); return true;
   } catch (e) {
     busy = false; status();
     if (showErrIn) $(showErrIn).textContent = e.message === 'setup' ? 'The API link is not set in index.html yet.' : 'Could not reach the sheet. Check the internet and try again.';
@@ -870,6 +879,7 @@ function renderClients() {
   const ub = upcomingBdays(14);
   $('cBdays').innerHTML = ub.length ? `<b>🎂 Birthdays in the next 2 weeks</b>` + ub.map(o => `<button type="button" class="bdi" data-cid="${esc(o.c.id)}"><span>${esc(fullName(o.c))}${o.x.age ? ' <small>turns ' + o.x.age + '</small>' : ''}</span><span class="${o.x.days === 0 ? 'today' : ''}">${esc(bdWhen(o.x))}</span></button>`).join('') : '';
   $('cBdays').hidden = !ub.length;
+  const dg = dupGroups(); $('dupNudge').hidden = !dg.length; $('dupNudge').innerHTML = dg.length ? `&#129529; <b>${dg.length}</b> possible duplicate client${dg.length === 1 ? '' : 's'} found. Tap to check and merge.` : '';
   $('cCount').textContent = `${shown.length} of ${list.length} clients, most recent visit first`;
   $('cList').innerHTML = shown.map(x => `<button type="button" class="ci" data-cid="${esc(x.c.id)}" aria-current="${x.c.id === clientSel}"><span><b>${esc(fullName(x.c))}</b><small>${x.n} visit${x.n === 1 ? '' : 's'}${x.last ? ' · last ' + esc(dshort(x.last)) : ''}</small></span><span class="amt">${M(x.tot)}</span></button>`).join('') || '<p class="note">No client found.</p>';
   if (clientSel === 'NEW') { document.querySelector('#v-clients .cl').classList.add('open'); $('cDetail').innerHTML = `<h2>New client</h2>${clientForm({ name: '', surname: '', phone: '', birthday: '', notes: '' })}<div class="nrow" style="margin-top:12px"><button type="button" class="btn" id="cAdd">Add client</button><button type="button" class="linkish" id="cCancel">Cancel</button></div>`; return; }
@@ -931,7 +941,7 @@ function iconPrice() { renderBasket(); }
 function renderIconForm() {
   chips('iBrands', [FAV, ...new Set((S.icon || []).filter(act).map(p => p.brand)), ...(bulkSelling ? [] : [...new Set(S.products.filter(act).map(catOf))].sort().map(c => EX + c))], 'iBrand'); chips('iPay', [...S.pays, NP], 'iPay');
   $('iMode').hidden = !hasWholesale(); if (hasWholesale()) chips('iMode', ['Retail', 'Wholesale'], 'iMode', v => v === 'Wholesale' ? 'Wholesale (trade price)' : 'Retail');
-  chips('iDel', ['Collect', 'Close by', 'Deliver'], 'iDel', v => v === 'Deliver' ? 'Deliver (R75)' : v === 'Close by' ? 'Close by (R55)' : 'Collect');
+  chips('iDel', ['Collect', 'Close by', 'Deliver', 'Courier'], 'iDel', v => v === 'Deliver' ? 'Deliver (R75)' : v === 'Close by' ? 'Close by (R55)' : v === 'Courier' ? 'Courier (R100)' : 'Collect');
   const v = visit && !bulkSelling, vo = visitOwing();
   $('iVisit').hidden = !v;
   $('iVisit').innerHTML = v ? `<span>🛍 Adding to <b>${esc(visit.client || 'Walk-in')}</b>'s visit<small>${esc(dshort(visit.date))} ${esc(visit.time)}${visit.kind === 'svc' ? ' · ' + esc(visit.codes.join('+')) : ''}${vo.length ? ' · owes ' + M(vo.reduce((a, x) => a + owingOf(x), 0)) : ' · paid'}</small></span><button type="button" class="btn ghost sm" id="iVisitX">Cancel</button>` : '';
@@ -1306,11 +1316,13 @@ function promoUnit(b) {
   if (next) b.hint = `${next[0] - n} more ${P.name} for R${next[1]} each`;
   return unit;
 }
-/* delivery: R75 on delivered orders under R1 500 (R55 for close-by deliveries), free from R1 500 */
-const DEL_FAR = 75, DEL_NEAR = 55, DEL_FREE = 1500;
-const delivered = () => form.iDel === 'Deliver' || form.iDel === 'Close by';
+/* delivery: R55 close by, R75 delivered, R100 courier; free from R1 500 unless she taps "Charge" */
+const DEL_FAR = 75, DEL_NEAR = 55, DEL_COURIER = 100, DEL_FREE = 1500;
+const delivered = () => form.iDel === 'Deliver' || form.iDel === 'Close by' || form.iDel === 'Courier';
 const nearby = () => form.iDel === 'Close by';
-const feeAmt = () => nearby() ? DEL_NEAR : DEL_FAR;
+const courier = () => form.iDel === 'Courier';
+const feeAmt = () => nearby() ? DEL_NEAR : courier() ? DEL_COURIER : DEL_FAR;
+const feeFree = t => t >= DEL_FREE && form.iChg !== 'Charge';
 const basketSub = () => basket.reduce((a, b) => a + b.unit * b.qty, 0);
 const isFee = r => r.codes[0] === 'DELIVERY';
 /* adding to an existing bulk order: the fee is worked out on the whole order, not just the new items */
@@ -1318,11 +1330,11 @@ const addLines = () => bulkAdd ? S.sales.filter(r => r.clientId === bulkSel && r
 const addBase = () => addLines().filter(r => !isFee(r) && !isBal(r)).reduce((a, r) => a + r.amount, 0);
 const delFee = () => {
   if (!delivered() || !basket.length) return 0;
-  if (bulkAdd) return addLines().some(isFee) ? 0 : basketSub() + addBase() < DEL_FREE ? feeAmt() : 0;
-  return basketSub() < DEL_FREE ? feeAmt() : 0;
+  if (bulkAdd) return addLines().some(isFee) ? 0 : feeFree(basketSub() + addBase()) ? 0 : feeAmt();
+  return feeFree(basketSub()) ? 0 : feeAmt();
 };
 /* the order's R75 fee drops off once the whole order reaches R1 500 (only if it has not been paid yet) */
-const feeDrop = () => { if (!bulkAdd || !basket.length) return null; const f = addLines().find(isFee); return f && paidOf(f) <= 0 && (!delivered() || basketSub() + addBase() >= DEL_FREE) ? f : null; };
+const feeDrop = () => { if (!bulkAdd || !basket.length) return null; const f = addLines().find(isFee); return f && paidOf(f) <= 0 && (!delivered() || feeFree(basketSub() + addBase())) ? f : null; };
 function openPay() { if (!basket.length) return; $('iSheet').classList.add('open'); $('iPayBg').hidden = false; if (bulkSelling || icMode() === 'Wholesale' || delivered()) $('iMore').open = true; }
 function closePay() { $('iSheet').classList.remove('open'); $('iPayBg').hidden = true; }
 $('iBar').onclick = openPay; $('iPayClose').onclick = closePay; $('iPayBg').onclick = closePay;
@@ -1330,7 +1342,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('iSheet'
 function basketTotals() {
   const sub = basketSub(), drop = feeDrop(), fee = delFee() - (drop ? drop.amount : 0), n = basket.reduce((a, b) => a + b.qty, 0), vo = bothOwe();
   $('iTot').textContent = R(sub + fee + vo);
-  const del = drop ? ` · delivery now free (${R(drop.amount)} off)` : !delivered() || !n ? '' : fee ? ` + ${R(fee)} delivery (free from ${R(DEL_FREE)})` : ' · free delivery';
+  const del = drop ? ` · delivery now free (${R(drop.amount)} off)` : !delivered() || !n ? '' : fee ? ` + ${R(fee)} delivery${form.iChg === 'Charge' ? '' : ` (free from ${R(DEL_FREE)})`}` : ' · free delivery';
+  const big = delivered() && n && (bulkAdd ? basketSub() + addBase() : basketSub()) >= DEL_FREE && !(bulkAdd && addLines().some(isFee));
+  $('iChgW').hidden = !big; if (big) chips('iChg', ['Free', 'Charge'], 'iChg', v => v === 'Free' ? 'Free delivery' : 'Charge ' + R(feeAmt()));
   const ord = bulkAdd ? ` · order now ${R(addBase() + sub)}` : '';
   $('iDesc').textContent = n ? `${bulkAdd ? 'Adding ' : ''}${n} item${n > 1 ? 's' : ''}${icMode() === 'Wholesale' && !bulkAdd ? ' · wholesale' : ''}${del}${ord}${vo ? ' + ' + R(vo) + ' booking' : ''}` : bulkAdd ? 'Tap products above to add them to the order' : 'Tap products above to add them';
   $('iDone').disabled = $('iDoneInv').disabled = !basket.length;
@@ -1384,16 +1398,16 @@ function finishBasket(withInv) {
   const name = bc ? fullName(bc) : vr ? (vr.client || 'Walk-in') : $('iClient').value.trim() || 'Walk-in', cid = bc ? bc.id : vr ? (vr.clientId || '') : resolveClient(name), pay = form.iPay === NP ? '' : form.iPay;
   const adding = bc && bulkAdd ? { ...bulkAdd } : null, drop = adding ? feeDrop() : null;
   const sday = adding ? adding.date : bc ? (bulkDate || TODAY()) : vr ? vr.date : day, tm = adding ? adding.time : bc ? nowTime() : vr ? vr.time : day === TODAY() ? nowTime() : '12:00', wholesale = icMode() === 'Wholesale';
-  const note = [wholesale && 'Wholesale', delivered() && (nearby() ? 'Delivered close by' : 'Delivered')].filter(Boolean).join(' · '), fee = delFee();
+  const note = [wholesale && 'Wholesale', delivered() && (nearby() ? 'Delivered close by' : courier() ? 'Sent by courier' : 'Delivered')].filter(Boolean).join(' · '), fee = delFee();
   const made = basket.map(b => ({ id: newId(), kind: 'prod', line: b.line === 'Salon' ? 'Salon' : 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: [b.code], qty: b.qty, amount: Math.round(b.unit * b.qty * 100) / 100, pay, notes: [b.line === 'Salon' ? '' : note, b.promo].filter(Boolean).join(' · ') }));
-  if (fee) made.push({ id: newId(), kind: 'prod', line: 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: ['DELIVERY'], qty: 1, amount: fee, pay, notes: nearby() ? 'Delivery fee (close by)' : 'Delivery fee' });
+  if (fee) made.push({ id: newId(), kind: 'prod', line: 'Icon', date: sday, time: tm, client: name, clientId: cid, stylist: '', codes: ['DELIVERY'], qty: 1, amount: fee, pay, notes: nearby() ? 'Delivery fee (close by)' : courier() ? 'Courier fee' : 'Delivery fee' });
   made.forEach(addSale);
   if (adding) { finishAdd(adding, made, drop, withInv, pay); return; }
   /* booking paid in the same go: what is still owing on the visit gets a payment with the same method */
   const vpaid = pay ? vOwe.map(x => ({ id: newId(), saleId: x.id, date: TODAY(), amount: owingOf(x), pay })).filter(p => p.amount > 0) : [];
   if (vpaid.length) { S.payments = S.payments || []; vpaid.forEach(p => { S.payments.push(p); queue('addPayment', p); }); }
   const tot = made.reduce((a, x) => a + x.amount, 0), ids = new Set(made.map(x => x.id)), vtot = vpaid.reduce((a, p) => a + p.amount, 0);
-  basket = []; $('iClient').value = ''; form.iDel = 'Collect'; closePay();
+  basket = []; $('iClient').value = ''; form.iDel = 'Collect'; form.iChg = 'Free'; closePay();
   if (bc) { endBulkSale(); bulkOpen = made[0].date + '|' + made[0].time; }
   if (vr) { endVisit(); day = vr.date; lastNew = made[0].id; document.querySelector('#tabs [data-v=day]').click(); }
   else render();
@@ -1414,7 +1428,7 @@ function startVisit(r) {
   if (stockMode) setStockMode(false);
   endBulkSale(); endVisit();
   visit = r; visitSaved = { basket, iMode: form.iMode, iPay: form.iPay, iDel: form.iDel, client: $('iClient').value };
-  basket = []; form.iMode = 'Retail'; form.iPay = ''; form.iDel = 'Collect'; $('iBoth').checked = true; iconQ = ''; $('iSearch').value = '';
+  basket = []; form.iMode = 'Retail'; form.iPay = ''; form.iDel = 'Collect'; form.iChg = 'Free'; $('iBoth').checked = true; iconQ = ''; $('iSearch').value = '';
   $('iconForm').classList.add('visitmode');
   document.querySelector('#tabs [data-v=shop]').click(); scrollTo(0, 0);
 }
@@ -1523,7 +1537,7 @@ function remMark(d, key, on) {
 }
 function remMsg(o, d) {
   const when = d === addDays(TODAY(), 1) ? 'tomorrow (' + dlong(d) + ')' : d === TODAY() ? 'today' : 'on ' + dlong(d);
-  return remText().replace(/\{name\}/g, o.first || '').replace(/\{day\}/g, when).replace(/\{time\}/g, o.time || '').replace(/\{salon\}/g, S.salon || 'the salon');
+  return remText().replace(/\{name\}/g, o.first || '').replace(/\{day\}/g, when).replace(/\{time\}/g, o.time || '').replace(/\{salon\}/g, S.salon || 'the salon') + bdRemLine(o, d);
 }
 function remNudge() {
   const el = $('remNudge'); if (!el) return;
@@ -1558,12 +1572,162 @@ $('remPanel').onclick = e => {
   const t = e.target;
   if (t === $('remPanel') || t.closest('[data-rclose]')) { $('remPanel').hidden = true; render(); return; }
   const dd = t.closest('[data-rday]'); if (dd) { remDay = addDays(remDay, +dd.dataset.rday); renderRem(); return; }
-  const sd = t.closest('[data-rsend]'); if (sd) { remMark(remDay, sd.dataset.rsend, true); setTimeout(renderRem, 300); return; }
+  const sd = t.closest('[data-rsend]'); if (sd) { const o = remList(remDay).find(x => x.key === sd.dataset.rsend); if (o && bdRemLine(o, remDay)) bdMark(remDay.slice(0, 4), o.c.id, true); remMark(remDay, sd.dataset.rsend, true); setTimeout(renderRem, 300); return; }
   const um = t.closest('[data-runmark]'); if (um) { remMark(remDay, um.dataset.runmark, false); renderRem(); return; }
   const fx = t.closest('[data-rfix]'); if (fx) { $('remPanel').hidden = true; openClient(fx.dataset.rfix, ''); return; }
   if (t.closest('[data-rsave]')) { const v = $('remTxt').value.trim(); ls.set(K_REMTXT, v && v !== REM_DEFAULT ? v : ''); renderRem(); toast('Reminder message saved on this phone'); return; }
   if (t.closest('[data-rreset]')) { ls.del(K_REMTXT); renderRem(); toast('Back to the standard message'); return; }
 };
+
+/* ---------- birthday vouchers: pick a month, one tap per client opens WhatsApp with the card ---------- */
+const K_BDS = 'sb-bday-sent', K_BDTXT = 'sb-bday-text', K_NOTDUP = 'sb-notdup', K_SEED = 'sb-seed';
+const BD_CARD = 'https://bertus-mrs.github.io/salonbook/bday/';
+const BD_DEFAULT = 'Happy birthday month, {name}! 🎂🎉\n\nHere is a little gift from us 💕\n{card}\n\nYour FREE Micromist treatment is valid during your birthday month. Just mention it when you book.\n\nWith love,\nChaney – {salon}';
+let bdYM = '';
+const bdTpl = () => ls.get(K_BDTXT, '') || BD_DEFAULT;
+function addMonths(ym, n) { let y = +ym.slice(0, 4), m = +ym.slice(5, 7) + n; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; } return y + '-' + String(m).padStart(2, '0'); }
+const bdSentAll = () => ls.get(K_BDS, {});
+const bdSent = y => bdSentAll()[y] || {};
+function bdMark(y, id, on) { const a = bdSentAll(); a[y] = a[y] || {}; if (on) a[y][id] = 1; else delete a[y][id]; for (const k of Object.keys(a)) if (+k < +y - 1) delete a[k]; ls.set(K_BDS, a); }
+const bdCodes = () => (S.services || []).filter(x => /birthday/i.test(x.name || '')).map(x => x.code);
+function bdClaimed(c, y) { const k = bdCodes(); return !!k.length && visitsOf(c).some(v => String(v.date).slice(0, 4) === y && v.codes.some(x => k.includes(x))); }
+function bdList(ym) { const m = +ym.slice(5, 7); return shopClients().map(c => ({ c, p: bdParts(c.birthday) })).filter(o => o.p && o.p.m === m).sort((a, b) => a.p.d - b.p.d || fullName(a.c).localeCompare(fullName(b.c))); }
+function bdMsg(c) {
+  let t = bdTpl(); if (!/\{card\}/.test(t)) t += '\n\n{card}';
+  return t.replace(/\{name\}/g, c.name || '').replace(/\{salon\}/g, S.salon || 'the salon').replace(/\{card\}/g, BD_CARD);
+}
+/* the appointment reminder carries the card too when the visit is in her birthday month (once a year) */
+function bdRemLine(o, d) {
+  if (!o || !o.c) return '';
+  const p = bdParts(o.c.birthday), y = String(d).slice(0, 4);
+  if (!p || p.m !== +String(d).slice(5, 7) || bdSent(y)[o.c.id] || bdClaimed(o.c, y)) return '';
+  return `\n\n🎂 It's your birthday month! Here is a little gift from us:\n${BD_CARD}`;
+}
+function openBd() { bdYM = TODAY().slice(0, 7); renderBd(); $('bdPanel').hidden = false; }
+function renderBd() {
+  const ym = bdYM, y = ym.slice(0, 4), mName = MONTHS[+ym.slice(5, 7) - 1], l = bdList(ym), sent = bdSent(y);
+  const num = o => waNum(o.c.phone);
+  const todo = l.filter(o => num(o) && !sent[o.c.id]).length, noNum = l.filter(o => !num(o)).length;
+  const noBd = shopClients().filter(c => !bdParts(c.birthday)).length;
+  const rows = l.map(o => {
+    const n = num(o), done = !!sent[o.c.id], used = bdClaimed(o.c, y);
+    const btn = n ? `<a class="wa${done ? ' again' : ''}" href="https://wa.me/${n}?text=${encodeURIComponent(bdMsg(o.c))}" target="_blank" rel="noopener" data-bsend="${esc(o.c.id)}">${done ? '✓ Sent' : 'WhatsApp'}</a>`
+      : `<button type="button" class="btn ghost sm" data-bfix="${esc(o.c.id)}">Add number</button>`;
+    const bits = [used && '🎁 Micromist used this year', !n && 'no phone number', done && `<button type="button" class="linkish" data-bunmark="${esc(o.c.id)}"><u>untick</u></button>`].filter(Boolean);
+    return `<li class="${done ? 'sent' : ''}"><span class="t">${o.p.d} ${esc(MONTHS[o.p.m - 1].slice(0, 3))}</span><span class="nm"><b>${esc(fullName(o.c))}</b><span class="note">${bits.join(' · ')}</span></span>${btn}</li>`;
+  }).join('');
+  const sample = bdMsg(l[0] ? l[0].c : { name: 'Anke' });
+  $('bdCard').innerHTML = `<div class="shead"><h3>&#127874; Birthday vouchers</h3><button type="button" class="x" data-bclose="1" aria-label="Close">&times;</button></div>
+    <div class="rhead"><button type="button" class="btn ghost sm" data-bmon="-1" aria-label="Month before">&lsaquo;</button><b>${esc(mName)} ${esc(y)}</b><button type="button" class="btn ghost sm" data-bmon="1" aria-label="Month after">&rsaquo;</button></div>
+    ${l.length ? `<p class="rcount">${todo ? `<b>${todo}</b> to send` : l.length > noNum ? 'All sent ✓' : 'Nothing to send'} · ${l.length} birthday${l.length === 1 ? '' : 's'} in ${esc(mName)}${noNum ? ` · ${noNum} without a number` : ''}</p><ul class="rlist bdl">${rows}</ul>
+    <p class="note" style="margin-top:10px">Tap WhatsApp: the chat opens with the card and message ready. Tap send, then come back for the next one. The ticks stay on this phone for the year, so nobody gets the card twice.</p>`
+    : `<p class="note">No client birthdays saved for ${esc(mName)}.</p>`}
+    ${noBd ? `<p class="note">${noBd} client${noBd === 1 ? ' has' : 's have'} no birthday saved yet. Add it on the client's card when they come in.</p>` : ''}
+    <p class="note"><a href="${BD_CARD}" target="_blank" rel="noopener"><u>See the birthday card</u></a></p>
+    <details style="margin-top:10px"><summary class="note">Change the message</summary>
+      <div class="vn" style="white-space:pre-wrap;border:1px solid var(--line);border-radius:10px;padding:10px;margin:6px 0 12px">${esc(sample)}</div>
+      <label for="bdTxt">Message (keep {name}, {card} and {salon}: the app fills them in)</label><textarea id="bdTxt" class="ta" rows="9">${esc(bdTpl())}</textarea>
+      <div class="nrow" style="margin-top:8px"><button type="button" class="btn" data-bsave="1">Save message</button><button type="button" class="linkish" data-breset="1"><u>Back to the standard message</u></button></div></details>`;
+}
+$('bdBtn').onclick = openBd;
+$('bdPanel').onclick = e => {
+  const t = e.target;
+  if (t === $('bdPanel') || t.closest('[data-bclose]')) { $('bdPanel').hidden = true; render(); return; }
+  const mm = t.closest('[data-bmon]'); if (mm) { bdYM = addMonths(bdYM, +mm.dataset.bmon); renderBd(); return; }
+  const sd = t.closest('[data-bsend]'); if (sd) { bdMark(bdYM.slice(0, 4), sd.dataset.bsend, true); setTimeout(renderBd, 300); return; }
+  const um = t.closest('[data-bunmark]'); if (um) { bdMark(bdYM.slice(0, 4), um.dataset.bunmark, false); renderBd(); return; }
+  const fx = t.closest('[data-bfix]'); if (fx) { $('bdPanel').hidden = true; openClient(fx.dataset.bfix, ''); return; }
+  if (t.closest('[data-bsave]')) { const v = $('bdTxt').value.trim(); ls.set(K_BDTXT, v && v !== BD_DEFAULT ? v : ''); renderBd(); toast('Birthday message saved on this phone'); return; }
+  if (t.closest('[data-breset]')) { ls.del(K_BDTXT); renderBd(); toast('Back to the standard message'); return; }
+};
+
+/* ---------- duplicate clients: same name or same phone number, merged into one card ---------- */
+const dupKey = g => g.map(c => c.id).sort().join('|');
+function dupGroups() {
+  const cl = shopClients(), skip = ls.get(K_NOTDUP, {}), up = new Map(cl.map(c => [c.id, c.id])), first = {};
+  const root = x => { while (up.get(x) !== x) x = up.get(x); return x; };
+  for (const c of cl) {
+    const keys = ['n:' + norm(fullName(c)).replace(/[^a-z0-9 ]/g, '')], ph = waNum(c.phone); if (ph) keys.push('p:' + ph);
+    for (const k of keys) { if (first[k]) { const a = root(first[k]), b = root(c.id); if (a !== b) up.set(b, a); } else first[k] = c.id; }
+  }
+  const g = {}; for (const c of cl) (g[root(c.id)] = g[root(c.id)] || []).push(c);
+  return Object.values(g).filter(a => a.length > 1 && !skip[dupKey(a)]);
+}
+let dupConfirm = '';
+function openDup() { dupConfirm = ''; renderDup(); $('dupPanel').hidden = false; }
+function renderDup() {
+  const gs = dupGroups();
+  const body = gs.map(g => {
+    const k = dupKey(g), best = [...g].sort((a, b) => visitsOf(b).length - visitsOf(a).length || String(a.created || '').localeCompare(String(b.created || '')))[0];
+    const opts = g.map(c => { const v = visitsOf(c); return `<label><input type="radio" name="keep-${esc(k)}" value="${esc(c.id)}"${c.id === best.id ? ' checked' : ''}><span><b>${esc(fullName(c))}</b><small>${[c.phone ? esc(fmtPhone(c.phone)) : 'no phone', c.birthday ? '🎂 ' + esc(bdText(c.birthday)) : '', v.length + ' visit' + (v.length === 1 ? '' : 's'), v[0] ? 'last ' + esc(dshort(v[0].date)) : ''].filter(Boolean).join(' · ')}</small></span></label>`; }).join('');
+    const sure = dupConfirm === k;
+    return `<div class="dupg" data-dg="${esc(k)}"><p class="note" style="margin:0 0 4px">Tick the card to keep. Everything from the others moves onto it.</p>${opts}
+      <div class="nrow" style="margin-top:8px"><button type="button" class="btn${sure ? '' : ' ghost'} sm" data-dmerge="1">${sure ? 'Tap again to merge' : 'Merge into one'}</button><button type="button" class="linkish" data-dnot="1"><u>Not the same person</u></button></div></div>`;
+  }).join('');
+  $('dupCard').innerHTML = `<div class="shead"><h3>&#129529; Duplicate clients</h3><button type="button" class="x" data-dclose="1" aria-label="Close">&times;</button></div>
+    ${gs.length ? `<p class="note">These cards have the same name or the same phone number. Merging keeps one card and moves all visits, sales, payments still owing and notes onto it. Missing phone numbers and birthdays are filled in from the other cards.</p>${body}` : '<p class="note">No duplicates left. 👍</p>'}`;
+}
+function mergeClients(keep, others) {
+  const f = { name: keep.name, surname: keep.surname || '', phone: keep.phone || '', birthday: keep.birthday || '', notes: keep.notes || '' };
+  for (const o of others) {
+    if (!f.surname && o.surname) f.surname = o.surname;
+    if (!waNum(f.phone) && o.phone) f.phone = o.phone;
+    if (!bdParts(f.birthday) && o.birthday) f.birthday = o.birthday;
+    const on = String(o.notes || '').trim(); if (on && !String(f.notes).includes(on)) f.notes = (f.notes ? f.notes + '\n' : '') + on;
+  }
+  Object.assign(keep, f); queue('updateClient', { id: keep.id, ...f });
+  const ids = new Set(others.map(o => o.id)), names = new Set(others.map(o => norm(fullName(o)))), nm = fullName(keep);
+  let moved = 0;
+  for (const x of S.sales) {
+    if (ids.has(x.clientId) || (!x.clientId && names.has(norm(x.client)))) { x.clientId = keep.id; x.client = nm; queue('updateSale', { id: x.id, f: { Client: nm, ClientID: keep.id } }); moved++; }
+  }
+  for (const o of others) queue('updateClient', { id: o.id, name: o.name, surname: o.surname || '', phone: o.phone || '', birthday: o.birthday || '', notes: '[merged into ' + keep.id + '] ' + (o.notes || '') });
+  S.clients = S.clients.filter(c => !ids.has(c.id));
+  if (ids.has(clientSel)) clientSel = keep.id;
+  const bs = bdSentAll(); for (const y of Object.keys(bs)) if (others.some(o => bs[y][o.id])) bdMark(y, keep.id, true);
+  return moved;
+}
+$('dupNudge').onclick = openDup;
+$('dupPanel').onclick = e => {
+  const t = e.target;
+  if (t === $('dupPanel') || t.closest('[data-dclose]')) { $('dupPanel').hidden = true; render(); return; }
+  const box = t.closest('[data-dg]'); if (!box) return;
+  const k = box.dataset.dg, g = dupGroups().find(x => dupKey(x) === k); if (!g) return;
+  if (t.closest('[data-dnot]')) { const a = ls.get(K_NOTDUP, {}); a[k] = 1; ls.set(K_NOTDUP, a); renderDup(); toast('Kept as separate clients'); return; }
+  if (t.closest('[data-dmerge]')) {
+    if (dupConfirm !== k) { dupConfirm = k; renderDup(); return; }
+    const id = (box.querySelector('input[type=radio]:checked') || {}).value, keep = g.find(c => c.id === id) || g[0];
+    const n = mergeClients(keep, g.filter(c => c !== keep)); dupConfirm = '';
+    renderDup(); render(); toast(`Merged into ${fullName(keep)}${n ? ` · ${n} line${n === 1 ? '' : 's'} moved` : ''}`);
+  }
+};
+
+/* ---------- one-time additions to her lists (added once, never again even if she removes them) ---------- */
+function seedOnce() {
+  if (!S) return;
+  const done = ls.get(K_SEED, {});
+  if (!done.frizz200 && S.icon) {
+    const fr = S.icon.filter(x => /frizz/i.test(x.name || ''));
+    if (!fr.some(x => /200\s*ml/i.test(x.name || ''))) {
+      const base = fr.find(x => /500/.test(x.name || '')) || fr[0];
+      let code = base && /500/.test(base.code) ? base.code.replace('500', '200') : 'FRIZZ-200';
+      if (iconBy(code)) code = 'FRIZZ-200';
+      const name = base ? (/500\s*ml/i.test(base.name) ? base.name.replace(/500\s*ml/i, '200ml') : base.name + ' 200ml') : 'Frizz Mask 200ml';
+      const brand = base ? base.brand || 'Icon' : 'Icon', range = base ? base.range || '' : '';
+      if (!iconBy(code)) { S.icon.push({ code, name, brand, range, cost: 135, price: 250, active: true }); queue('addItem', { kind: 'icon', code, f: { Product: name, Brand: brand, Range: range, Trade: 135, Retail: 250 } }); }
+    }
+    done.frizz200 = 1;
+  }
+  if (!done.bdaysvc && S.services) {
+    if (!S.services.some(x => /birthday/i.test(x.name || '')) && !svcBy('BDAY')) {
+      const mm = S.services.find(x => /micro\s*mist/i.test(x.name || '')), group = mm ? mm.group || 'Other' : 'Other', name = 'Birthday Micromist (free)';
+      S.services.push({ code: 'BDAY', name, group, price: 0, varies: false, active: true });
+      queue('addItem', { kind: 'svc', code: 'BDAY', f: { Service: name, Group: group, Price: 0, Varies: '' } });
+    }
+    done.bdaysvc = 1;
+  }
+  ls.set(K_SEED, done);
+}
 
 /* ---------- invoices: a one-page PDF made on the phone, shared to WhatsApp ---------- */
 let inv = null;
@@ -1881,7 +2045,7 @@ function startBulkSale(o) {
   endVisit(); if (stockMode) { stockMode = false; stkSel = ''; $('iconForm').classList.remove('stkmode'); $('stkBar').hidden = true; $('stkBtn').textContent = '📋 Stocktake'; }
   bulkSelling = true; bulkDate = TODAY(); bulkOpen = '';
   bulkSaved = { basket, iMode: form.iMode, iPay: form.iPay, iDel: form.iDel, client: $('iClient').value };
-  basket = []; form.iMode = 'Wholesale'; form.iPay = NP; form.iDel = 'Collect';
+  basket = []; form.iMode = 'Wholesale'; form.iPay = NP; form.iDel = 'Collect'; form.iChg = 'Free';
   if (o) { bulkAdd = { k: o.k, date: o.date, time: o.time, n: o.n }; bulkDate = o.date; bulkOpen = o.k; if (o.lines.some(x => isFee(x) || /delivered/i.test(x.notes || ''))) form.iDel = o.lines.some(x => (isFee(x) && x.amount === DEL_NEAR) || /close by/i.test(x.notes || '')) ? 'Close by' : 'Deliver'; }
   const f = $('iconForm'); f.classList.add('bulkmode'); $('bSell').appendChild(f);
   render(); showDetail('bDetail');
@@ -1988,7 +2152,7 @@ $('bDetail').onclick = e => {
 function finishAdd(a, made, drop, withInv, pay) {
   const c = clientById(bulkSel), name = fullName(c), ids = new Set(made.map(x => x.id));
   if (drop) { S.sales = S.sales.filter(x => x.id !== drop.id); queue('delSale', { id: drop.id }); }
-  basket = []; form.iDel = 'Collect'; closePay();
+  basket = []; form.iDel = 'Collect'; form.iChg = 'Free'; closePay();
   const lines = S.sales.filter(r => r.clientId === c.id && r.date === a.date && r.time === a.time);
   const nos = invsOn(lines.filter(x => !ids.has(x.id))), rec = nos.length ? (S.invoices || []).find(i => i.no === nos[nos.length - 1]) : null;
   let was = null;
