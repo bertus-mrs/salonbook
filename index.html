@@ -225,6 +225,9 @@ header{padding-top:max(18px,env(safe-area-inset-top))}
 .dsum{margin:0 0 10px;font-size:14px;color:var(--mut)}
 .dsum b{color:var(--ink);font-weight:600}
 .row .who>.linkish,.row .who>span{display:block}
+.row .who>.wn{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.addp{border:1px solid color-mix(in srgb,var(--berry) 40%,var(--line));background:color-mix(in srgb,var(--berry) 8%,var(--bg));color:var(--berry);font:600 12px Inter,sans-serif;border-radius:999px;padding:4px 10px;min-height:30px;cursor:pointer;white-space:nowrap}
+.addp:active{background:var(--berry);color:var(--bg)}
 .diary .row{grid-template-columns:3.4em minmax(0,1fr) auto auto 38px;border-left:4px solid transparent}
 .diary .row.st-booked{border-left-color:color-mix(in srgb,var(--berry) 55%,transparent);background:color-mix(in srgb,var(--berry) 4%,transparent)}
 .diary .row.st-part{border-left-color:var(--cu)}
@@ -793,7 +796,7 @@ function chips(el, list, key, label) {
 document.addEventListener('click', e => { const c = e.target.closest('.chip[data-k]'); if (!c) return; form[c.dataset.k] = c.dataset.v; if (c.dataset.k === 'iBrand' && iconQ) { iconQ = ''; $('iSearch').value = ''; } render(); });
 
 /* ---------- screens ---------- */
-let openRow = '', sheetOpen = false;
+let openRow = '', sheetOpen = false, addpIds = new Set();
 function renderDay() {
   $('dayTitle').textContent = new Date(day + 'T12:00:00').toLocaleDateString('en-ZA', { weekday: 'long', day: 'numeric', month: 'short' }) + (day === TODAY() ? ' · today' : ''); $('dayPick').value = day;
   if (!$('fTime').value) $('fTime').value = nowTime();
@@ -806,6 +809,9 @@ function renderDay() {
   const wd = new Date(day + 'T12:00:00').toLocaleDateString('en-ZA', { weekday: 'short' }).slice(0, 3).toLowerCase();
   const closed = (S.closed || []).some(c => c.slice(0, 3).toLowerCase() === wd);
   const nowT = nowTime(), nextId = day === TODAY() ? (rows.find(r => r.kind === 'svc' && r.time >= nowT) || {}).id : '';
+  /* one "+ Products" button per visit: on the booking row, or the first product row if there is no booking */
+  addpIds = new Set(); const covered = new Set();
+  for (const r of [...rows.filter(x => x.kind === 'svc'), ...rows.filter(x => x.kind !== 'svc')]) { if (covered.has(r.id)) continue; addpIds.add(r.id); sameVisit(r).forEach(x => covered.add(x.id)); }
   $('dayPage').innerHTML = rows.length ? rows.map(r => rowHtml(r, r.id === nextId)).join('')
     : `<div class="empty">Nothing booked for this day.${closed ? ' The salon is normally closed on this day.' : ''}<br><button type="button" class="btn" style="margin-top:12px" data-newbk="1">+ New booking</button></div>`;
   chips('fStylist', S.stylists, 'stylist'); chips('fPay', [NP, ...S.pays], 'pay');
@@ -824,7 +830,7 @@ function renderDay() {
 function rowHtml(r, next) {
   const s = statusOf(r), open = openRow === r.id;
   const payTxt = s === 'paid' ? esc(r.pay || 'Paid') : s === 'part' ? `<span class="stp part">owes ${M(owingOf(r))}</span>` : '<span class="stp booked">not paid</span>';
-  return `<div class="row st-${s}${next ? ' next' : ''}${r.id === lastNew ? ' new' : ''}"><span class="t">${esc(r.time)}</span><span class="who"><button type="button" class="linkish" data-open="${esc(r.clientId || '')}" data-name="${esc(r.client || '')}"><b>${esc(r.client || 'Walk-in')}</b></button><span>${r.kind === 'svc' ? esc(r.stylist) : (lineOf(r) === 'Icon' ? 'Icon: ' : '') + esc(nameOf(r, r.codes[0])) + ' x' + r.qty}${r.notes ? ' · ' + esc(r.notes) : ''}</span></span><span class="codes">${r.codes.map(c => `<span class="code${codeCls(r)}${isQuick(c) ? ' x' : ''}" title="${esc(nameOf(r, c))}">${esc(codeTxt(c))}</span>`).join('')}</span><span class="amt">${M(r.amount)}<span class="pay">${payTxt}</span></span><button type="button" class="more" data-act="${esc(r.id)}" aria-expanded="${open}" aria-label="Pay, move, invoice or remove">⋯</button>${open ? actsHtml(r) : ''}</div>`;
+  return `<div class="row st-${s}${next ? ' next' : ''}${r.id === lastNew ? ' new' : ''}"><span class="t">${esc(r.time)}</span><span class="who"><div class="wn"><button type="button" class="linkish" data-open="${esc(r.clientId || '')}" data-name="${esc(r.client || '')}"><b>${esc(r.client || 'Walk-in')}</b></button>${addpIds.has(r.id) ? `<button type="button" class="addp" data-addp="${esc(r.id)}" aria-label="Add products to ${esc(r.client || 'Walk-in')}'s visit">+ Products</button>` : ''}</div><span>${r.kind === 'svc' ? esc(r.stylist) : (lineOf(r) === 'Icon' ? 'Icon: ' : '') + esc(nameOf(r, r.codes[0])) + ' x' + r.qty}${r.notes ? ' · ' + esc(r.notes) : ''}</span></span><span class="codes">${r.codes.map(c => `<span class="code${codeCls(r)}${isQuick(c) ? ' x' : ''}" title="${esc(nameOf(r, c))}">${esc(codeTxt(c))}</span>`).join('')}</span><span class="amt">${M(r.amount)}<span class="pay">${payTxt}</span></span><button type="button" class="more" data-act="${esc(r.id)}" aria-expanded="${open}" aria-label="Pay, move, invoice or remove">⋯</button>${open ? actsHtml(r) : ''}</div>`;
 }
 function actsHtml(r) {
   const owe = owingOf(r), ps = payFor(r.id), id = esc(r.id);
@@ -1144,6 +1150,7 @@ $('addForm').onsubmit = e => {
 $('dayPage').onclick = e => {
   const t = e.target;
   if (t.closest('[data-newbk]')) { openSheet(); return; }
+  const ap = t.closest('[data-addp]'); if (ap) { const vr = S.sales.find(x => x.id === ap.dataset.addp); if (vr) { openRow = ''; ed = null; startVisit(vr); } return; }
   const o = t.closest('[data-open]'); if (o) { openClient(o.dataset.open, o.dataset.name); return; }
   const a = t.closest('[data-act]'); if (a) { openRow = openRow === a.dataset.act ? '' : a.dataset.act; ed = null; render(); return; }
   const r = S.sales.find(x => x.id === openRow);
