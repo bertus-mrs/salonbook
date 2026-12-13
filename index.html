@@ -426,7 +426,7 @@ nav button.money{margin-left:auto}
       <div class="chips grp" id="grpBtns" style="margin-top:10px"></div>
       <div class="chips" id="codeBtns" style="margin-top:8px"></div>
       <label>Paid?</label><div class="chips" id="fPay"></div>
-      <div class="price"><span id="fDesc" class="note">No service yet</span><label class="amtl" for="fAmtIn">R<input id="fAmtIn" type="number" min="0" step="10" inputmode="numeric" value="0" aria-label="Price"></label></div>
+      <div class="price"><span id="fDesc" class="note">No service yet</span><label class="amtl" for="fAmtIn">R<input id="fAmtIn" type="text" autocomplete="off" inputmode="decimal" value="0" aria-label="Price"></label></div>
       <p class="note" id="fVary" hidden>Price varies with length and thickness: check the amount before saving.</p>
       <label for="fNotes">Notes for this visit (formula, what was done)</label><textarea id="fNotes" rows="2" class="ta" placeholder="e.g. 7.1 + 6%, 35 min"></textarea>
       <button class="btn" style="width:100%;margin-top:12px" id="fSave">Save booking</button>
@@ -618,7 +618,9 @@ const ls = {
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
 const $ = id => document.getElementById(id);
-const R = n => (n < 0 ? '-R' : 'R') + Math.round(Math.abs(n)).toLocaleString('en-ZA').replace(/[, ]/g, ' ');
+/* money as entered: rands with spaces, cents kept (R2 849.26); whole amounts stay short (R250) */
+const R = n => { const a = Math.round(Math.abs(+n || 0) * 100) / 100, [w, c] = a.toFixed(2).split('.'); return (n < 0 && a ? '-R' : 'R') + w.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (c === '00' ? '' : '.' + c); };
+const amtIn = v => Math.max(0, Math.round((parseFloat(String(v).replace(',', '.')) || 0) * 100) / 100);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = n => String(n).padStart(2, '0');
 const localDate = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -838,7 +840,7 @@ function actsHtml(r) {
   if (r.pay) pay = `<div class="arow"><span class="note">Paid by ${esc(r.pay)} when it was written in.</span><button type="button" class="linkish note" data-unpaid="1"><u>Change to not paid</u></button></div>`;
   else if (owe > 0) pay = `<h4>Take payment</h4><div class="arow"><label class="amtl" style="font-size:18px">R<input autocomplete="off" type="text" id="payAmt" min="0" step="1" inputmode="decimal" value="${owe}" aria-label="Amount paid"></label><input type="date" id="payDate" value="${TODAY()}" aria-label="Date paid"></div><div class="arow">${S.pays.map(p => `<button type="button" class="btn sm" data-paynow="${esc(p)}">${esc(p)}</button>`).join('')}</div><p class="note" style="margin:0">Still owes ${M(owe)}. For a part payment (half now, the rest at month-end) change the amount first.</p>`;
   if (ps.length) pay += `<ul class="plist">${ps.map(p => `<li><span>${esc(dshort(p.date))}: paid ${M(p.amount)} ${esc(p.pay)}</span><button type="button" class="rm" data-unpay="${esc(p.id)}" aria-label="Remove this payment">×</button></li>`).join('')}</ul>`;
-  return `<div class="acts">${r.kind === 'svc' ? doneHtml(r) : ''}<button type="button" class="btn addprod" data-addprod="1">🛍 Add products to this visit</button>${pay}<h4>Move or change</h4><div class="arow"><label class="edc">Client<input id="edClient" list="clientList" autocomplete="off" value="${esc(r.client || 'Walk-in')}" aria-label="Client name"></label></div><div class="arow"><input type="date" id="edDate" value="${esc(r.date)}" aria-label="Day"><input type="time" id="edTime" value="${esc(r.time)}" aria-label="Time">${r.kind === 'svc' ? '' : `<label class="amtl" style="font-size:18px">R<input type="number" id="edAmt" min="0" value="${esc(r.amount)}" aria-label="Price"></label>`}<button type="button" class="btn ghost sm" data-save="1">Save</button></div><div class="arow"><button type="button" class="btn ghost sm" data-inv="1">Invoice (PDF)</button><button type="button" class="btn ghost sm" data-open="${esc(r.clientId || '')}" data-name="${esc(r.client || '')}">Client file</button><button type="button" class="btn ghost sm" data-del="${id}" style="color:var(--berry)">Remove line</button></div></div>`;
+  return `<div class="acts">${r.kind === 'svc' ? doneHtml(r) : ''}<button type="button" class="btn addprod" data-addprod="1">🛍 Add products to this visit</button>${pay}<h4>Move or change</h4><div class="arow"><label class="edc">Client<input id="edClient" list="clientList" autocomplete="off" value="${esc(r.client || 'Walk-in')}" aria-label="Client name"></label></div><div class="arow"><input type="date" id="edDate" value="${esc(r.date)}" aria-label="Day"><input type="time" id="edTime" value="${esc(r.time)}" aria-label="Time">${r.kind === 'svc' ? '' : `<label class="amtl" style="font-size:18px">R<input type="text" autocomplete="off" inputmode="decimal" id="edAmt" value="${esc(r.amount)}" aria-label="Price"></label>`}<button type="button" class="btn ghost sm" data-save="1">Save</button></div><div class="arow"><button type="button" class="btn ghost sm" data-inv="1">Invoice (PDF)</button><button type="button" class="btn ghost sm" data-open="${esc(r.clientId || '')}" data-name="${esc(r.client || '')}">Client file</button><button type="button" class="btn ghost sm" data-del="${id}" style="color:var(--berry)">Remove line</button></div></div>`;
 }
 function clientInfo() {
   const n = $('fClient').value.trim(), c = n && clientByName(n);
@@ -1140,7 +1142,7 @@ $('addForm').onsubmit = e => {
   const cs = parseCodes($('fCodes').value);
   if (!cs.length || cs.some(c => !act(svcBy(c)))) { $('fDesc').textContent = cs.length ? 'Fix the unknown code first' : 'Add at least one service code'; return; }
   if (!amtTouched) formPrice();
-  const amt = Math.round((+$('fAmtIn').value || 0) * 100) / 100;
+  const amt = amtIn($('fAmtIn').value);
   if (amt < 0) { $('fDesc').textContent = 'The amount cannot be negative'; return; }
   const cname = $('fClient').value.trim() || 'Walk-in';
   const r = { id: newId(), kind: 'svc', date: $('fDate').value || day, time: $('fTime').value || nowTime(), client: cname, clientId: resolveClient(cname), stylist: form.stylist, codes: cs, qty: 1, amount: amt, pay: form.pay === NP ? '' : form.pay, notes: $('fNotes').value.trim() };
@@ -1190,14 +1192,14 @@ function saveEdit(r) {
     const was = r.client || 'Walk-in', cid = resolveClient(nm), wasWalk = norm(was) === 'walk-in' && !r.clientId;
     const lines = wasWalk ? sameVisit(r) : [r], before = lines.map(x => ({ x, client: x.client, clientId: x.clientId }));
     for (const x of lines) { x.client = nm; x.clientId = cid; queue('updateSale', { id: x.id, f: { Client: nm, ClientID: cid } }); }
-    const d0 = $('edDate').value || r.date, t0 = $('edTime').value || r.time, a0 = $('edAmt') ? Math.max(0, Math.round((+$('edAmt').value || 0) * 100) / 100) : r.amount;
+    const d0 = $('edDate').value || r.date, t0 = $('edTime').value || r.time, a0 = $('edAmt') ? amtIn($('edAmt').value) : r.amount;
     if (d0 === r.date && t0 === r.time && a0 === r.amount) {
       openRow = ''; render();
       toast(`${lines.length > 1 ? lines.length + ' lines' : 'Line'} moved from ${was} to ${nm}${clientById(cid) && !clientById(cid).phone ? '. Add the phone number under Client file' : ''}`, () => { for (const b of before) { b.x.client = b.client; b.x.clientId = b.clientId; queue('updateSale', { id: b.x.id, f: { Client: b.client, ClientID: b.clientId } }); } render(); });
       return;
     }
   }
-  const d = $('edDate').value || r.date, tm = $('edTime').value || r.time, a = $('edAmt') ? Math.max(0, Math.round((+$('edAmt').value || 0) * 100) / 100) : r.amount;
+  const d = $('edDate').value || r.date, tm = $('edTime').value || r.time, a = $('edAmt') ? amtIn($('edAmt').value) : r.amount;
   const old = { date: r.date, time: r.time, amount: r.amount };
   Object.assign(r, { date: d, time: tm, amount: a }); queue('updateSale', { id: r.id, f: { Date: d, Time: tm, Amount: a } }); openRow = ''; render();
   toast(d !== old.date ? `Moved to ${dshort(d)} at ${tm}` : 'Saved', () => { Object.assign(r, old); queue('updateSale', { id: r.id, f: { Date: old.date, Time: old.time, Amount: old.amount } }); });
@@ -1223,7 +1225,7 @@ function doneHtml(r) {
     <div class="arow"><button type="button" class="btn ghost sm" data-edtpl="1">+ Colour formula lines</button></div>
     ${prev ? `<p class="last"><b>Last formula (${esc(dshort(prev.date))}):</b> ${esc(prev.notes)}</p>` : ''}
     <label for="edDoneAmt">Price for what was done${vary ? ' (price varies: check it)' : ''}</label>
-    <div class="arow"><label class="amtl" style="font-size:18px">R<input type="number" id="edDoneAmt" min="0" step="10" inputmode="numeric" value="${ed.amt}" aria-label="Price"></label><span class="note">${ed.amt !== r.amount ? 'was ' + R(r.amount) : ''}${bad.length ? ' Unknown code: ' + esc(bad.join(', ')) : ''}</span></div>
+    <div class="arow"><label class="amtl" style="font-size:18px">R<input type="text" autocomplete="off" inputmode="decimal" id="edDoneAmt" value="${ed.amt}" aria-label="Price"></label><span class="note">${ed.amt !== r.amount ? 'was ' + R(r.amount) : ''}${bad.length ? ' Unknown code: ' + esc(bad.join(', ')) : ''}</span></div>
     <button type="button" class="btn wide" data-edsave="1">Save what was done</button></details>`;
 }
 function saveDone(r) {
@@ -1256,7 +1258,7 @@ function saveDone(r) {
 $('dayPage').addEventListener('input', e => {
   if (!ed) return; const t = e.target;
   if (t.id === 'edNotes') ed.notes = t.value;
-  if (t.id === 'edDoneAmt') { ed.amt = Math.max(0, +t.value || 0); ed.touched = true; }
+  if (t.id === 'edDoneAmt') { ed.amt = amtIn(t.value); ed.touched = true; }
 });
 $('dayPage').addEventListener('toggle', e => { if (ed && e.target.classList && e.target.classList.contains('done')) ed.open = e.target.open; }, true);
 function openSheet(prefilled) {
